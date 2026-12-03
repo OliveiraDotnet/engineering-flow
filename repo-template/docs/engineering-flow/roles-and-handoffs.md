@@ -68,20 +68,27 @@ flowchart TD
     TL -->|"Prompt Commit Gate 2 ->"| IM
     IM -->|"Commit + expira lock: Prompt ->"| TL
     TL -->|"Push, PR, Homologação, Main, Tag, SQL"| H
+    TL -->|"Tester direto (subagente do TL)"| T1
+    T1 -. "Retorno ao delegador" .-> TL
+    IM -. "Retorno ao delegador" .-> TL
+    IM -->|"Cria seu Tester (subagente, profundidade <= 3)"| T1
+    TL -. "Pós-Gate 2: compile-skills (staging + revisão humana)" .-> H
 ```
+
+> Hierarquia **TL → Implementor → Tester** (e **TL → Tester** direto). Cada Tech Lead cria as suas instâncias sob demanda: **não existem Implementor nem Tester globais**; o diagrama se repete por TL. A recursão tem **retorno obrigatório ao delegador** e é limitada pelos disjuntores `DEPTH_EXCEEDED` (profundidade máxima, padrão 3) e `BUDGET_EXCEEDED` (orçamento de tokens por ciclo), declarados em `ef:budget` no Gate 1.
 
 ---
 
 ## 3. Resumo dos papéis
 
-| Papel | Função principal | Escreve código de negócio? | Cria/altera testes? | Faz `git commit`? | Faz `git push`? |
-|---|---|---|---|---|---|
-| **Aprovador Humano** | Única autoridade decisória (`sole decision authority`) | Não | Não | Manual se necessário | Manual se necessário |
-| **Engenheiro-Chefe** | Triagem multi-projeto, `AB-<ID>`, escopo e cobrança de fila | **Não** | **Não** | **Não** | **Não** |
-| **Tech Lead (Revisor / Entrega)** | Dono do repositório: `TASK_SPEC.md`, branch, lock, revisão, PR, homologação, `main`, Tag e SQL | **Não** | **Não** | **Não** | **Sim** (pós-Gate 2) |
-| **Implementor (Coder)** | Implementação na branch do card dentro de `ef:paths` e estrutura funcional de tela | **Sim** | Só se previsto no `TASK_SPEC.md` | **Sim (único, pós-Gate 2)** | **Não** |
-| **Tester / Validador** | `R0-RED`, `R0-GREEN`, suítes aprovadas, E2E, evidências e auditoria de higiene/segurança | **Não** | **Sim** (testes do envelope) | **Não** | **Não** |
-| **UI / Ajuste Visual** *(opcional)* | Padrões visuais, CSS, responsividade e acessibilidade em telas já programadas | **Não** (só CSS/UI visual) | **Não** | **Não** | **Não** |
+| Papel | Função principal | Escreve código de negócio? | Cria/altera testes? | Faz `git commit`? | Faz `git push`? | Pode criar subagentes? (respeita profundidade/orçamento) |
+|---|---|---|---|---|---|---|
+| **Aprovador Humano** | Única autoridade decisória (`sole decision authority`) | Não | Não | Manual se necessário | Manual se necessário | Não |
+| **Engenheiro-Chefe** | Triagem multi-projeto, `AB-<ID>`, escopo e cobrança de fila | **Não** | **Não** | **Não** | **Não** | Não (delega ao Tech Lead) |
+| **Tech Lead (Revisor / Entrega)** | Dono do repositório: `TASK_SPEC.md`, branch, lock, revisão, PR, homologação, `main`, Tag e SQL | **Não** | **Não** | **Não** | **Sim** (pós-Gate 2) | Sim: Implementor e Tester (profundidade 0) |
+| **Implementor (Coder)** | Implementação na branch do card dentro de `ef:paths` e estrutura funcional de tela | **Sim** | Só se previsto no `TASK_SPEC.md` | **Sim (único, pós-Gate 2)** | **Não** | Sim: Tester e sub-implementors (sub-implementors não comitam) |
+| **Tester / Validador** | `R0-RED`, `R0-GREEN`, suítes aprovadas, E2E, evidências e auditoria de higiene/segurança | **Não** | **Sim** (testes do envelope) | **Não** | **Não** | Só sub-testers de leitura e execução de suíte |
+| **UI / Ajuste Visual** *(opcional)* | Padrões visuais, CSS, responsividade e acessibilidade em telas já programadas | **Não** (só CSS/UI visual) | **Não** | **Não** | **Não** | Não |
 
 ---
 
@@ -98,6 +105,8 @@ flowchart TD
 
 ### 4.2 Tech Lead (Revisor / Entrega do Repositório)
 
+> **Subagentes:** o Tech Lead cria o seu Implementor e o seu Tester (nunca globais), dentro de `ef:budget`; faz o push (único) e avalia `compile-skills` depois do Gate 2.
+
 | Responsável por | Não faz |
 |---|---|
 | Bootstrap (`$bootstrap-repo` / `$new-project`), manutenção de `AGENTS.md` e `docs/ai/*` (`decisions-and-pendencies.md`, `external-boundaries.md`, etc.) | Implementar código da demanda no mesmo papel em que planejou/revisou |
@@ -108,6 +117,8 @@ flowchart TD
 
 ### 4.3 Implementor (Coder)
 
+> **Subagentes:** pode criar o seu Tester e sub-implementors (worktree isolado, devolvem diff ao pai). Só o Implementor-raiz do TL comita. Respeita profundidade e orçamento e devolve `DEPTH_EXCEEDED`/`BUDGET_EXCEEDED` ao delegador.
+
 | Responsável por | Não faz |
 |---|---|
 | Ler `prompts/12-implementor-harness.md`, `TASK_SPEC.md`, `test-status.json`, `decisions-and-pendencies.md` e `external-boundaries.md` antes de codificar | Alterar arquivos fora do `ef:paths` / envelope aprovado ou refatorar código fora do escopo |
@@ -117,6 +128,8 @@ flowchart TD
 | Corrigir falhas apontadas pelo `Tester` e executar o **commit atômico exclusivo pós-Gate 2** (somente `ef:paths`, removendo o `task.lock` após o commit) | Usar `git add -A` no commit do Gate 2 ou passar diretórios em `--paths`/`ef:paths` |
 
 ### 4.4 Tester / Validador (QA e Higiene)
+
+> **Subagentes:** só sub-testers de leitura e execução de suíte; nunca altera código de negócio. Respeita profundidade e orçamento.
 
 | Responsável por | Não faz |
 |---|---|
@@ -148,6 +161,8 @@ flowchart TD
 | `.agent-pack/.runtime/NEXT_PROMPT.md` | `Engenheiro-Chefe` / `Tech Lead` (ou papel emissor) | Arquivo runtime (ignorado no Git) com o último `PROMPT PARA: <Papel>` para envio manual ou delegação a subagente |
 | `.agent-pack/.runtime/session-state.json` | Todos os papéis via `.agents/tools/session-state.{ps1,sh}` | Checkpoint estruturado da sessão (`phase`, `criteria`, `deadEnds`, `nextAction`), 100% ignorado no Git |
 | `.agent-pack/.runtime/repo-map.txt` | `Tech Lead` via `inspect-repo.{ps1,sh} -GenerateRepoMap` | Cache estrutural de símbolos por commit, 100% ignorado no Git; todos consultam antes de varrer arquivos |
+| `delegations[]` em `session-state.json` | `Tech Lead` cria o nó raiz; cada delegador registra o filho (`session-state delegate`) e o gasto (`spend`) | Disjuntores `DEPTH_EXCEEDED`/`BUDGET_EXCEEDED` leem estes campos; `verify-envelope` confere |
+| `.agent-pack/skills-staging/` | `compile-skills` (pós-Gate 2, antes do `close`) | Revisor humano lê; só `promote` com aprovação move para o repositório de Skills |
 | `.agent-pack/.runtime/metrics.jsonl` | `Tech Lead` / `complete-task` via `session-state close` | Telemetria local append-only (1 linha JSON/card), 100% ignorada no Git |
 | Código de produção (`src/`), migrations e scripts do card | `Implementor` | `Tech Lead` revisa `git diff`; `Tester` não edita |
 | Ajustes puramente visuais (CSS/componentes visuais) | `UI / Ajuste Visual` (ou `Implementor` se não separado) | `Tester` valida visual/a11y |
@@ -182,7 +197,7 @@ Ao concluir: atualize `.agent-pack/.runtime/session-state.json` (incluindo `dead
 O contrato em disco (`AGENTS.md`, `DEMANDAS.md`, `TASK_SPEC.md`, `EVIDENCIA.md`, `NEXT_PROMPT.md`) é sempre a fonte de verdade; o **canal de entrega** adapta-se ao harness em uso:
 
 - **Harness sem suporte a subagentes (ou preferência manual):** o agente entrega o bloco `PROMPT PARA: <Papel>` na tela e salvo em `.agent-pack/.runtime/NEXT_PROMPT.md` para o usuário colar na próxima sessão.
-- **Harness com suporte a subagentes nativos:** antes de disparar o subagente (salvo quando o humano já tiver autorizado a delegação no Gate), o `Engenheiro-Chefe` ou o `Tech Lead` pergunta explicitamente:
+- **Harness com suporte a subagentes nativos:** antes de disparar o subagente (salvo quando o humano já tiver autorizado a delegação no Gate; o envelope `ef:budget` do Gate 1 conta como autorização e dispensa a pergunta a cada nível), o `Engenheiro-Chefe` ou o `Tech Lead` pergunta explicitamente:
   > *"O prompt para **`<Papel Destino>`** está pronto e salvo em `.agent-pack/.runtime/NEXT_PROMPT.md`. Deseja que eu delegue agora para o subagente **`<Papel Destino>`** (com retorno obrigatório para mim) ou prefere enviar manualmente?"*
 - **Retorno obrigatório ao topo da cadeia:** todo subagente invocado executa estritamente a sua skill/papel (`Tech Lead`, `Implementor`, `Tester`, `UI`) dentro do escopo informado e **sempre devolve o resultado ao papel que o delegou** (`Tech Lead` ou `Engenheiro-Chefe`). Subagentes nunca pulam **Gate 1** nem **Gate 2** e nunca fecham entrega diretamente com produção.
 
@@ -198,5 +213,8 @@ O contrato em disco (`AGENTS.md`, `DEMANDAS.md`, `TASK_SPEC.md`, `EVIDENCIA.md`,
 | `Tester` | Falhou (tentativa `< 3`) | `Implementor` (corrigir erro específico em `EVIDENCIA.md`) |
 | `Tester` | Falhou 3x, `SECRET_IN_LOG` ou bloqueio externo | `Aprovador Humano / Tech Lead` (`UNABLE_TO_VALIDATE` / `BLOCKED_BY_DECISION`) |
 | `Tester` | `PASSED` + `EVIDENCIA.md` limpa | `Tech Lead` (revisar diff/evidência e pedir Gate 2 ao humano) |
+| `Tech Lead` | Pede Tester direto (ou o `Implementor` cria o seu Tester) dentro de `ef:budget` | `Tester` (subagente efêmero do TL; retorno ao delegador) |
+| Qualquer subagente | `DEPTH_EXCEEDED` (15) ou `BUDGET_EXCEEDED` (16) | Delegador / `Tech Lead` (ciclo parado; nova aprovação humana para continuar) |
+| `Tech Lead` | Gate 2 aprovado e card com `- Gera Skill: sim`, antes do `session-state close` | `compile-skills` (staging + revisão humana) |
 | `Tech Lead` | OK explícito do Aprovador Humano no Gate 2 | `Implementor` (`Commit Gate 2` só com `ef:paths` + remover `task.lock`) |
 | `Implementor` | Commit do Gate 2 concluído (com hash) | `Tech Lead` (push, PR, merge em homologação, atualização de `DEMANDAS.md`) |

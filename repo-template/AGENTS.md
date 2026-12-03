@@ -75,6 +75,9 @@ Template (AGENTS.md é artefato `merge` e o único arquivo do fluxo versionado n
 - Cópia duplicada dos scripts pendentes no repo: [sim|não]; caminho: [<caminho>]
 - Nível de validação SQL: [syntax-only|execute]
 - Versionamento do pack: `apenas AGENTS.md` (todas as pastas operacionais do Engineering Flow ficam no `.gitignore` local).
+- Profundidade máxima de subagentes: [3 (padrão; 1 a 5)]
+- Orçamento de tokens por ciclo: [300000 no Tier 1 | 800000 no Tier 2 | UNMETERED]
+- Repositório de Skills: [<caminho ou URL>] *(somente consulta nesta versão; o pack não o cria)*
 - Namespacing `.ai-memory.toml` (opcional): `workspace = "[<slug-projeto>]"`, `project = "[<slug-repo>]"`
 - Provider (GitHub/Azure DevOps) não é declarado aqui.
 

@@ -2,7 +2,7 @@
 
 > **Governança determinística de engenharia assistida por IA: agnóstico de ferramenta, 99,9% desacoplado do projeto, com cache estruturado de contexto, arquitetura verificável e entrega por card.**
 
-Versão atual: **`6.2.0`** · [Releases no GitHub](https://github.com/OliveiraDotnet/engineering-flow/releases) · [Índice de Skills](SKILLS-INDEX.md) · [Manual de Uso](MANUAL_DE_USO.md) · [Guia Detalhado](INSTRUCOES_DETALHADAS.md) · [Changelog](CHANGELOG.md)
+Versão atual: **`6.3.0`** · [Releases no GitHub](https://github.com/OliveiraDotnet/engineering-flow/releases) · [Índice de Skills](SKILLS-INDEX.md) · [Manual de Uso](MANUAL_DE_USO.md) · [Guia Detalhado](INSTRUCOES_DETALHADAS.md) · [Changelog](CHANGELOG.md)
 
 ---
 
@@ -24,6 +24,8 @@ O **SpecGuard 6** (evolução do **Engineering Flow**) é um framework operacion
   - **`.agents/tools/verify-envelope.{ps1,sh}`:** trava determinística pré-Gate 2 instalada no repositório destino que valida branches protegidas (`main`/`master`, `EF_PROTECTED_BRANCHES` e `AGENTS.md`), blast radius 100% dentro de `ef:paths`, zero arquivo operacional no staging, `test-status.json` aprovado para o card ativo e `secretScan == clean`.
   - **Fitness Functions Arquiteturais:** receita integrada ao `harness-cycle` (`NetArchTest`, `dependency-cruiser`, `ArchUnit`) para barrar erosão arquitetural automaticamente antes do Gate 2.
   - **`.agent-pack/.runtime/metrics.jsonl`:** telemetria local append-only (1 linha JSON/card) para medir gargalos reais sem servidor externo.
+- **Subagentes por Tech Lead e Disjuntores (6.3.0):** não existem Implementor nem Tester globais; cada TL cria o seu Implementor, que cria o seu Tester (o TL também chama o Tester direto), com retorno obrigatório ao delegador. Disjuntores `DEPTH_EXCEEDED` (exit 15, profundidade máxima padrão 3) e `BUDGET_EXCEEDED` (exit 16, orçamento de tokens por ciclo, `ef:budget`) param o ciclo e devolvem ao TL; `session-state delegate`/`spend` registram a cadeia.
+- **Skill `compile-skills` (6.3.0):** depois do Gate 2 e antes do `session-state close`, transforma um ciclo validado em Skill versionada **em staging**, generalizada (sem cliente/segredo/LGPD) e promovida ao repositório de Skills só com revisão humana.
 - **100% Agnóstico de Ferramenta:** funciona em modo **Standalone** (1 harness) ou **Multi-Agente** (`sessao-por-papel` / subagentes), com especialização para **.NET moderno e .NET Framework**, **Web Forms**, **ASP clássico**, **HTML/CSS/JavaScript/TypeScript**, **SQL Server** e **Mobile**.
 
 ---
@@ -35,21 +37,41 @@ O **SpecGuard 6** (evolução do **Engineering Flow**) é um framework operacion
 ```mermaid
 flowchart TD
     H["Aprovador Humano (Autoridade Única — Gate 1, Gate 2 e Produção)"]
-    P["Planejador / Engenheiro-Chefe (Porta de Entrada Única — Triagem com/sem Card)"]
-    R["Revisor / Entrega (Tech Lead de Repositório)"]
-    I["Implementor (Harness de Código — Edição e Commit Pós-Gate 2)"]
-    T["Tester (Harness de QA — R0-RED, R0-GREEN e Evidências)"]
+    P["Planejador / Engenheiro-Chefe (Porta de Entrada Única)"]
+    TL["Tech Lead de Repositório (cria os subagentes; único que dá push)"]
+    I["Implementor (subagente do TL; único que comita pós-Gate 2)"]
+    T["Tester (subagente do TL ou do Implementor)"]
+    CB["Disjuntores: profundidade <= 3 e orçamento de tokens (ef:budget)"]
+    CS["compile-skills (staging + revisão humana)"]
 
-    H -->|"1º Prompt (sem papel explícito)"| P
-    P -->|"NEXT_PROMPT.md (Prompt Relay ou Subagente com retorno)"| R
-    R -->|"Plano Técnico (Gate 1)"| H
-    H -->|"Aprova escopo/envelope (Gate 1)"| R
-    R -->|"Branch do card + task.lock + TASK_SPEC.md"| I
-    I <-->|"Loop fechado harness-cycle (máx. 3 tentativas)"| T
-    T -->|"EVIDENCIA.md + test-status.json (retorna ao topo)"| R
-    R -->|"Apresenta diff + evidências"| H
-    H -->|"OK explícito (Gate 2)"| R
-    R -->|"Delega --commit-gate2"| I
+    H -->|"1º Prompt"| P
+    P -->|"NEXT_PROMPT.md"| TL
+    TL -->|"Plano Técnico + ef:paths + ef:budget (Gate 1)"| H
+    H -->|"Aprova envelope (Gate 1)"| TL
+    TL -->|"cria subagente"| I
+    TL -->|"Tester direto"| T
+    I -->|"cria seu Tester"| T
+    I <-->|"Loop fechado (máx. 3 tentativas)"| T
+    I -.->|"retorno ao delegador"| TL
+    T -.->|"retorno ao delegador (EVIDENCIA.md + test-status.json)"| TL
+    I --- CB
+    T --- CB
+    CB -.->|"DEPTH_EXCEEDED (15) / BUDGET_EXCEEDED (16): devolve ao TL"| TL
+    TL -->|"Diff + evidências"| H
+    H -->|"OK explícito (Gate 2)"| TL
+    TL -->|"--commit-gate2"| I
+    I -->|"commit"| TL
+    TL -->|"push"| H
+    TL -.->|"pós-Gate 2, antes do close"| CS
+```
+
+Fluxo do `compile-skills`:
+
+```mermaid
+flowchart LR
+    G2["Gate 2 aprovado"] --> E["Elegibilidade (gates registrados, 100% verificado)"]
+    E --> C["Coleta"] --> GN["Generalização"] --> PK["Pacote"] --> S["Similaridade / versão / diff"]
+    S --> R["Revisão humana (REVIEW.md)"] --> PR["promote (sem commit)"] --> IX["Índice"] --> Q["Próximo TL consulta (query)"]
 ```
 
 | Papel | Responsabilidade Principal | Pode Commitar? | Pode Dar Push? |
@@ -57,8 +79,8 @@ flowchart TD
 | **Aprovador Humano** | Única autoridade decisória (`sole decision authority`); aprova Gate 1, Gate 2 e subida para produção. | Manual se necessário | Manual se necessário |
 | **Planejador / Engenheiro-Chefe** | Garante triagem por card (`AB-<ID>`), fecha plano técnico no Gate 1 e delega aos repositórios. | Não | Não |
 | **Revisor / Entrega (Tech Lead)** | Mantém `Planejamento/DEMANDAS.md`, cria branch do card e `task.lock`, revisa diff/evidências, gerencia PR, homologação, promoção isolada para `main`/`master`, Tag `vX.Y.Z`, SQL consolidado e OS de Infra. | Não | Sim |
-| **Implementor (Harness)** | Edita o código-fonte na branch do card, corrige falhas apontadas pelo `Tester` e executa `git commit` exclusivamente após Gate 2 (`--commit-gate2`, expirando o `task.lock`). | **Sim (pós-Gate 2)** | Não |
-| **Tester (Harness)** | Nunca altera código de negócio; prova `R0-RED` antes do fix em bugs, executa `R0-GREEN` e suíte `FULL`, gravando `.agent-pack/evidencias/<CardId>/EVIDENCIA.md` e `.agent-pack/.runtime/test-status.json`. | Não | Não |
+| **Implementor (Harness, subagente do TL)** | Edita o código-fonte na branch do card, corrige falhas apontadas pelo `Tester` e executa `git commit` exclusivamente após Gate 2 (`--commit-gate2`, expirando o `task.lock`). | **Sim (pós-Gate 2)** | Não |
+| **Tester (Harness, subagente do TL)** | Nunca altera código de negócio; prova `R0-RED` antes do fix em bugs, executa `R0-GREEN` e suíte `FULL`, gravando `.agent-pack/evidencias/<CardId>/EVIDENCIA.md` e `.agent-pack/.runtime/test-status.json`. | Não | Não |
 | **Publicador / Validador (Opcional)** | Audita branches/releases ou executa publicação quando acionado pelo aprovador humano. | Não | Opcional |
 
 > No **Modo Harness Único (Standalone)**, o mesmo harness segue exatamente essa ordem de responsabilidades (planejar e pedir Gate 1 → provar `R0-RED` → implementar → provar `R0-GREEN` e evidências → pedir Gate 2 antes de commitar). Veja [workflow.md](repo-template/docs/engineering-flow/workflow.md) e [ASSISTENTE_WORKFLOW.md](ASSISTENTE_WORKFLOW.md).
@@ -92,10 +114,10 @@ No **SpecGuard 6**, instalar o fluxo em um repositório de equipe é limpo por p
 
 ### Baixar ou Clonar
 
-Baixe o pacote da [Release `v6.2.0`](https://github.com/OliveiraDotnet/engineering-flow/releases/tag/v6.2.0) ou clone o repositório:
+Baixe o pacote da [Release `v6.3.0`](https://github.com/OliveiraDotnet/engineering-flow/releases/tag/v6.3.0) ou clone o repositório:
 
 ```bash
-git clone --branch v6.2.0 https://github.com/OliveiraDotnet/engineering-flow.git
+git clone --branch v6.3.0 https://github.com/OliveiraDotnet/engineering-flow.git
 ```
 
 ### Instalar em um Repositório Alvo
@@ -151,7 +173,7 @@ bash ./scripts/update-agent-pack.sh /caminho/do/repositorio --apply
 .\scripts\update-agent-pack.ps1 -RepoPath 'C:\src\Sistema' -Apply -Confirm:$false
 ```
 
-`pack-manifest.txt`, `pack-artifacts.txt` e `pack-version.txt` definem artefatos e propriedade (`managed`, `merge`, `seed`). Catálogos de compatibilidade permanecem em `compat/releases/` (`1.1.0` a `6.2.0`).
+`pack-manifest.txt`, `pack-artifacts.txt` e `pack-version.txt` definem artefatos e propriedade (`managed`, `merge`, `seed`). Catálogos de compatibilidade permanecem em `compat/releases/` (`1.1.0` a `6.3.0`).
 
 ---
 

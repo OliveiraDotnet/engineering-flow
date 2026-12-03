@@ -64,3 +64,21 @@ A tabela é exemplo, não execução. Reporte comandos/códigos de saída e test
 Memória persistente e isolamento: utiliza `docs/ai/` e, quando configurado no ambiente do harness, o **`ai-memory` (`akitaonrails/ai-memory`)** via `.ai-memory.toml` e MCP. Como bots externos não compartilham necessariamente o MCP do harness, os handoffs acontecem por arquivos explícitos (`TASK_SPEC.md`, `EVIDENCIA.md`, `test-status.json`, `Planejamento/DEMANDAS.md`). Dado de cliente só entra se for útil para teste, e no máximo o username. CPF, dado bancário, credenciais e dado sensível nunca entram.
 
 Um [assistente opcional](ASSISTENTE_OPCIONAL.md) pode apoiar os papéis de planejamento e revisão conforme [ASSISTENTE_WORKFLOW.md](ASSISTENTE_WORKFLOW.md).
+
+## Delegar a subagentes com limites
+
+O Gate 1 pode declarar, no `TASK_SPEC.md`, o bloco de disjuntores (mesmo estilo do `ef:paths`):
+
+```text
+<!-- ef:budget:begin -->
+max_depth: 3
+max_tokens_per_cycle: 300000
+max_children_per_node: 3
+<!-- ef:budget:end -->
+```
+
+Sugestão: 300 000 tokens no Tier 1 e 800 000 no Tier 2. Cada subagente é registrado com `session-state delegate --parent root --role Implementor` e o gasto com `session-state spend --delegation d1 --tokens-in <n> --tokens-out <n>`. `DEPTH_EXCEEDED` (exit 15) e `BUDGET_EXCEEDED` (exit 16) significam: o ciclo parou e voltou ao Tech Lead; para continuar é preciso nova aprovação humana (novo `ef:budget`). Sem o bloco, vale profundidade 3 e os tokens ficam `UNMETERED` (aviso, sem bloqueio). Os Gates 1 e 2 ficam registrados com `session-state update --gate gate1|gate2 --approved-by "<nome>"`.
+
+## Gerar uma Skill depois do Gate 2
+
+1. No plano do Gate 1 declare `- Gera Skill: sim`. 2. Depois do Gate 2 e **antes** de `session-state close`: `compile-skills.sh eligibility`, `collect`, `generalize`, `package --name <skill> --domain <d>`. 3. Leia o `REVIEW.md` em `.agent-pack/skills-staging/<card>/` (relatórios só com contagens, nunca valores). 4. Com o seu ok: `promote --name <skill> --approved-by "<nome>" --review-ref <REVIEW.md>`. O resultado fica **sem commit** no repositório de Skills (commit pelo Implementor, push pelo Tech Lead). 5. O próximo TL consulta com `compile-skills.sh query --domain <d>`.

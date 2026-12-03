@@ -606,4 +606,14 @@ EF_SECRET_VALUES_FILE="$b2_vals_file" bash "$TESTER" --repo "$REPO_B2" --card-id
 assert_no_literal "$fake_b2_b" "$REPO_B2/.agent-pack/logs" "$REPO_B2/.agent-pack/evidencias" "$REPO_B2/.agent-pack/.runtime"
 assert_no_literal "$fake_b2_b_uesc" "$REPO_B2/.agent-pack/logs" "$REPO_B2/.agent-pack/evidencias" "$REPO_B2/.agent-pack/.runtime"
 
-echo "Harness cycle Bash tests passed: B0, B1, B2, S1-a..e, S2-a, S3-a..f, S4-a..f."
+# 6.3.0: supervisor wires the delegation circuit breakers and spend metering
+HC_SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../repo-template/.agents/skills/harness-cycle/scripts" && pwd -P)"
+for f in ef-secrets.sh supervise-harness.sh run-tester.sh; do
+  [ -f "$HC_SCRIPTS/$f" ] || fail "6.3.0: missing $f"
+done
+grep -q 'ef_breaker_check' "$HC_SCRIPTS/supervise-harness.sh" || fail "6.3.0: supervisor must call ef_breaker_check"
+grep -q 'ef_record_spend' "$HC_SCRIPTS/supervise-harness.sh" || fail "6.3.0: supervisor must call ef_record_spend"
+grep -q 'ef_delegation_summary' "$HC_SCRIPTS/run-tester.sh" || fail "6.3.0: run-tester must append delegation summary"
+grep -Eq 'exit 15|return 15|15' "$HC_SCRIPTS/ef-secrets.sh" || fail "6.3.0: breaker exit 15 missing"
+
+echo "Harness cycle Bash tests passed: B0, B1, B2, S1-a..e, S2-a, S3-a..f, S4-a..f, D63."

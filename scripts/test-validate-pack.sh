@@ -81,4 +81,26 @@ mutate_c10_skill_blocked() {
 }
 run_negative_case "c10-skill-missing-blocked" mutate_c10_skill_blocked
 
+# 6.3.0 negatives: subagent/circuit-breaker markers and the compile-skills trigger must be enforced
+mutate_p63_workflow_no_globals() {
+  local root="$1"
+  perl -i -0777 -pe 's/Não há Implementor nem Tester globais/Existem agentes globais/g' "$root/repo-template/docs/engineering-flow/workflow.md"
+}
+run_negative_case "p63-workflow-missing-no-globals" mutate_p63_workflow_no_globals
+
+mutate_p63_roles_no_breakers() {
+  local root="$1"
+  perl -i -0777 -pe 's/BUDGET_EXCEEDED/BUDGET_X/g' "$root/repo-template/docs/engineering-flow/roles-and-handoffs.md"
+}
+run_negative_case "p63-roles-missing-breaker" mutate_p63_roles_no_breakers
+
+mutate_p63_compile_trigger() {
+  local root="$1"
+  perl -i -0777 -pe 's/^description:.*$/description: generic skill/m' "$root/repo-template/.agents/skills/compile-skills/SKILL.md"
+}
+run_negative_case "p63-compile-skills-missing-gate2-trigger" mutate_p63_compile_trigger
+
+# The pack keeps exactly 10 specialist agents (no global Implementor/Tester agent added)
+[ "$(find "$PACK_ROOT/repo-template/.agents/agents" -maxdepth 1 -type f -name '*.md' | wc -l | tr -d ' ')" = "10" ] || fail "Expected exactly 10 agents in .agents/agents"
+
 echo "test-validate-pack.sh passed."

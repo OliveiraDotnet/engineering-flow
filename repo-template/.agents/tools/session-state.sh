@@ -5,9 +5,15 @@ usage() {
   cat <<'USAGE'
 Usage:
   session-state.sh init --card <id> [--tier 0|1|2] [--branch <name>] [--phase <name>] [--role <name>] [--criteria <csv>] [--decisions <csv>] [--next-action <text>] [--repo <path>]
-  session-state.sh update [--tier 0|1|2] [--branch <name>] [--phase <name>] [--role <name>] [--attempt <n>] [--decisions <csv>] [--criterion-id <id> --criterion-status <status> [--criterion-artifact <path>]] [--dead-end <text>] [--next-action <text>] [--files-touched <csv>] [--increment-blocked] [--increment-envelope-violation] [--repo <path>]
+  session-state.sh update [--tier 0|1|2] [--branch <name>] [--phase <name>] [--role <name>] [--attempt <n>] [--decisions <csv>] [--criterion-id <id> --criterion-status <status> [--criterion-artifact <path>]] [--dead-end <text>] [--next-action <text>] [--files-touched <csv>] [--increment-blocked] [--increment-envelope-violation] [--gate gate1|gate2 --approved-by <name>] [--max-depth <1-5> [--decision-ref <id>]] [--token-budget <n>] [--repo <path>]
+  session-state.sh delegate --parent <root|id> --role <name> [--harness <h>] [--model <m>] [--repo <path>]
+  session-state.sh spend --delegation <id> --tokens-in <n> --tokens-out <n> [--source reported|estimated|declared] [--repo <path>]
   session-state.sh show [--json] [--repo <path>]
   session-state.sh close [--rework-post-gate2] [--keep-state] [--keep-runtime] [--repo <path>]
+
+Exit codes: 15 = DEPTH_EXCEEDED (delegate beyond maxDepth / max children), 16 = BUDGET_EXCEEDED (tokensUsed > tokenBudget).
+Limits come from the ef:budget block of .agent-pack/.runtime/TASK_SPEC.md when present (max_depth, max_tokens_per_cycle, max_children_per_node).
+Without it: depth 3 is enforced and tokens are UNMETERED (no block).
 
 Files (gitignored):
   <repo>/.agent-pack/.runtime/session-state.json
@@ -18,7 +24,7 @@ USAGE
 [ $# -ge 1 ] || { usage >&2; exit 2; }
 command="$1"; shift
 case "$command" in
-  init|update|show|close) ;;
+  init|update|show|close|delegate|spend) ;;
   -h|--help) usage; exit 0 ;;
   *) echo "Unknown command: $command" >&2; usage >&2; exit 2 ;;
 esac
@@ -26,6 +32,8 @@ esac
 card=""; tier=""; branch=""; phase=""; role=""; attempt="-1"
 criteria=""; decisions=""; criterion_id=""; criterion_status=""; criterion_artifact=""
 dead_end=""; next_action=""; files_touched=""
+gate=""; approved_by=""; max_depth=""; decision_ref=""; token_budget=""
+parent=""; delegation=""; harness_name=""; model_name=""; tokens_in=""; tokens_out=""; spend_source="reported"
 inc_blocked=0; inc_envelope=0; rework_post_gate2=0; keep_state=0; keep_runtime=0; as_json=0
 repo="."
 
@@ -51,6 +59,18 @@ while [ $# -gt 0 ]; do
     --keep-state) keep_state=1; shift ;;
     --keep-runtime) keep_runtime=1; shift ;;
     --json) as_json=1; shift ;;
+    --gate) gate="${2:?--gate requires a value}"; shift 2 ;;
+    --approved-by) approved_by="${2:?--approved-by requires a value}"; shift 2 ;;
+    --max-depth) max_depth="${2:?--max-depth requires a value}"; shift 2 ;;
+    --decision-ref) decision_ref="${2:?--decision-ref requires a value}"; shift 2 ;;
+    --token-budget) token_budget="${2:?--token-budget requires a value}"; shift 2 ;;
+    --parent) parent="${2:?--parent requires a value}"; shift 2 ;;
+    --delegation) delegation="${2:?--delegation requires a value}"; shift 2 ;;
+    --harness) harness_name="${2:?--harness requires a value}"; shift 2 ;;
+    --model) model_name="${2:?--model requires a value}"; shift 2 ;;
+    --tokens-in) tokens_in="${2:?--tokens-in requires a value}"; shift 2 ;;
+    --tokens-out) tokens_out="${2:?--tokens-out requires a value}"; shift 2 ;;
+    --source) spend_source="${2:?--source requires a value}"; shift 2 ;;
     --repo) repo="${2:?--repo requires a value}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -78,6 +98,9 @@ export EF_CARD="$card" EF_TIER="$tier" EF_BRANCH="$branch" EF_PHASE="$phase"
 export EF_ROLE="$role" EF_ATTEMPT="$attempt" EF_CRITERIA="$criteria" EF_DECISIONS="$decisions"
 export EF_CRIT_ID="$criterion_id" EF_CRIT_STATUS="$criterion_status" EF_CRIT_ARTIFACT="$criterion_artifact"
 export EF_DEAD_END="$dead_end" EF_NEXT_ACTION="$next_action" EF_FILES_TOUCHED="$files_touched"
+export EF_GATE="$gate" EF_APPROVED_BY="$approved_by" EF_MAX_DEPTH="$max_depth" EF_DECISION_REF="$decision_ref" EF_TOKEN_BUDGET="$token_budget"
+export EF_PARENT="$parent" EF_DELEGATION="$delegation" EF_HARNESS="$harness_name" EF_MODEL="$model_name"
+export EF_TOKENS_IN="$tokens_in" EF_TOKENS_OUT="$tokens_out" EF_SPEND_SOURCE="$spend_source" EF_REPO_ROOT="$REPO_ROOT"
 export EF_INC_BLOCKED="$inc_blocked" EF_INC_ENVELOPE="$inc_envelope"
 export EF_REWORK="$rework_post_gate2" EF_KEEP_STATE="$keep_state" EF_KEEP_RUNTIME="$keep_runtime" EF_AS_JSON="$as_json"
 
@@ -125,6 +148,59 @@ def clear_transient_runtime():
                 removed += 1
     return removed
 
+DEFAULT_MAX_DEPTH = 3
+DEFAULT_MAX_CHILDREN = 3
+
+def spec_budget():
+    """Parse ef:budget from TASK_SPEC.md. Returns dict or None."""
+    path = os.path.join(runtime_dir, "TASK_SPEC.md")
+    if not os.path.isfile(path):
+        return None
+    with open(path, "r", encoding="utf-8-sig") as fh:
+        text = fh.read()
+    b = text.find("<!-- ef:budget:begin -->")
+    e = text.find("<!-- ef:budget:end -->")
+    if b < 0 or e < b:
+        return None
+    out = {}
+    for line in text[b:e].splitlines():
+        if ":" in line and not line.strip().startswith("<!--"):
+            k, v = line.split(":", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+def ensure_breaker_fields(state):
+    state.setdefault("depth", 0)
+    state.setdefault("maxDepth", DEFAULT_MAX_DEPTH)
+    state.setdefault("maxChildren", DEFAULT_MAX_CHILDREN)
+    state.setdefault("tokenBudget", None)
+    state.setdefault("tokensUsed", 0)
+    state.setdefault("tokenSource", "declared")
+    state.setdefault("status", "ACTIVE")
+    state.setdefault("delegations", [])
+    state.setdefault("gates", {})
+    return state
+
+def apply_spec_budget(state):
+    """ef:budget in TASK_SPEC wins. Exits 2 on invalid values."""
+    spec = spec_budget()
+    if spec is None:
+        return
+    try:
+        if "max_depth" in spec:
+            md = int(spec["max_depth"])
+            if md < 1 or (md > 5 and not spec.get("decision_ref")):
+                sys.stderr.write("ef:budget max_depth must be 1-5 (above 5 needs decision_ref)\n")
+                sys.exit(2)
+            state["maxDepth"] = md
+        if "max_tokens_per_cycle" in spec:
+            state["tokenBudget"] = int(spec["max_tokens_per_cycle"])
+        if "max_children_per_node" in spec:
+            state["maxChildren"] = int(spec["max_children_per_node"])
+    except ValueError:
+        sys.stderr.write("ef:budget values must be integers\n")
+        sys.exit(2)
+
 if cmd == "init":
     card = os.environ["EF_CARD"].strip()
     if not card:
@@ -157,6 +233,7 @@ if cmd == "init":
         "createdAt": now,
         "updatedAt": now,
     }
+    ensure_breaker_fields(state)
     write_state(state)
     print(f"Session state initialized: {state_file} (card={card}, tier={tier}, role={role})")
 
@@ -205,10 +282,122 @@ elif cmd == "update":
                 break
         if not found:
             state["criteria"].append({"id": cid, "status": cstatus, "artifact": cart})
+    ensure_breaker_fields(state)
+    gate = os.environ["EF_GATE"].strip()
+    if gate:
+        if gate not in ("gate1", "gate2"):
+            sys.stderr.write("--gate must be gate1 or gate2\n")
+            sys.exit(2)
+        who = os.environ["EF_APPROVED_BY"].strip()
+        if not who:
+            sys.stderr.write("--gate requires --approved-by <name>\n")
+            sys.exit(2)
+        state["gates"][gate] = {"approvedBy": who, "approvedAt": now, "head": os.environ["EF_HEAD"]}
+    if os.environ["EF_MAX_DEPTH"].strip():
+        try:
+            md = int(os.environ["EF_MAX_DEPTH"])
+        except ValueError:
+            sys.stderr.write("--max-depth must be an integer\n")
+            sys.exit(2)
+        if md < 1 or (md > 5 and not os.environ["EF_DECISION_REF"].strip()):
+            sys.stderr.write("--max-depth must be 1-5 (above 5 needs --decision-ref)\n")
+            sys.exit(2)
+        state["maxDepth"] = md
+    if os.environ["EF_TOKEN_BUDGET"].strip():
+        try:
+            state["tokenBudget"] = int(os.environ["EF_TOKEN_BUDGET"])
+        except ValueError:
+            sys.stderr.write("--token-budget must be an integer\n")
+            sys.exit(2)
     state["headCommit"] = os.environ["EF_HEAD"]
     state["updatedAt"] = now
     write_state(state)
     print(f"Session state updated: card={state['card']} phase={state['phase']} role={state['activeRole']} attempt={state['attempt']}")
+
+elif cmd == "delegate":
+    state = read_state()
+    if state is None:
+        sys.stderr.write(f"No session state found at {state_file}. Run 'init' first.\n")
+        sys.exit(3)
+    ensure_breaker_fields(state)
+    apply_spec_budget(state)
+    parent = os.environ["EF_PARENT"].strip()
+    role = os.environ["EF_ROLE"].strip()
+    if not parent or not role:
+        sys.stderr.write("delegate requires --parent <root|id> and --role <name>\n")
+        sys.exit(2)
+    if parent == "root":
+        parent_depth = 0
+    else:
+        match = [d for d in state["delegations"] if d["id"] == parent]
+        if not match:
+            sys.stderr.write(f"Unknown parent delegation: {parent}\n")
+            sys.exit(2)
+        parent_depth = int(match[0]["depth"])
+    new_depth = parent_depth + 1
+    children = [d for d in state["delegations"] if d["parent"] == parent]
+    if new_depth > int(state["maxDepth"]) or len(children) >= int(state["maxChildren"]):
+        state["status"] = "DEPTH_EXCEEDED"
+        state["updatedAt"] = now
+        write_state(state)
+        why = f"depth {new_depth} > maxDepth {state['maxDepth']}" if new_depth > int(state["maxDepth"]) else f"children {len(children)} >= maxChildren {state['maxChildren']}"
+        sys.stderr.write(f"DEPTH_EXCEEDED: {why}. Return to the delegator/Tech Lead; node not created.\n")
+        sys.exit(15)
+    node_id = f"d{len(state['delegations']) + 1}"
+    state["delegations"].append({
+        "id": node_id, "parent": parent, "role": role, "depth": new_depth,
+        "harness": os.environ["EF_HARNESS"].strip() or None,
+        "model": os.environ["EF_MODEL"].strip() or None,
+        "tokensIn": 0, "tokensOut": 0, "source": None, "status": "ACTIVE", "startedAt": now,
+    })
+    state["depth"] = max(int(state.get("depth", 0)), new_depth)
+    state["updatedAt"] = now
+    write_state(state)
+    print(f"Delegation created: id={node_id} parent={parent} role={role} depth={new_depth}/{state['maxDepth']}")
+
+elif cmd == "spend":
+    state = read_state()
+    if state is None:
+        sys.stderr.write(f"No session state found at {state_file}. Run 'init' first.\n")
+        sys.exit(3)
+    ensure_breaker_fields(state)
+    apply_spec_budget(state)
+    did = os.environ["EF_DELEGATION"].strip()
+    source = os.environ["EF_SPEND_SOURCE"].strip()
+    if source not in ("reported", "estimated", "declared"):
+        sys.stderr.write("--source must be reported, estimated or declared\n")
+        sys.exit(2)
+    try:
+        tin = int(os.environ["EF_TOKENS_IN"] or "0")
+        tout = int(os.environ["EF_TOKENS_OUT"] or "0")
+    except ValueError:
+        sys.stderr.write("--tokens-in/--tokens-out must be integers\n")
+        sys.exit(2)
+    if tin < 0 or tout < 0:
+        sys.stderr.write("token counts must be >= 0\n")
+        sys.exit(2)
+    match = [d for d in state["delegations"] if d["id"] == did]
+    if not match:
+        sys.stderr.write(f"Unknown delegation: {did}\n")
+        sys.exit(2)
+    node = match[0]
+    node["tokensIn"] = int(node.get("tokensIn", 0)) + tin
+    node["tokensOut"] = int(node.get("tokensOut", 0)) + tout
+    node["source"] = source if node.get("source") in (None, source) else "estimated"
+    state["tokensUsed"] = sum(int(d.get("tokensIn", 0)) + int(d.get("tokensOut", 0)) for d in state["delegations"])
+    state["tokenSource"] = "estimated" if any(d.get("source") == "estimated" for d in state["delegations"]) else source
+    budget = state.get("tokenBudget")
+    exceeded = budget is not None and state["tokensUsed"] > int(budget)
+    if exceeded:
+        state["status"] = "BUDGET_EXCEEDED"
+        node["status"] = "BUDGET_EXCEEDED"
+    state["updatedAt"] = now
+    write_state(state)
+    shown_budget = "UNMETERED" if budget is None else str(budget)
+    if exceeded:
+        sys.stderr.write(f"BUDGET_EXCEEDED: tokens {state['tokensUsed']} > {budget}. Return to the Tech Lead; cycle stopped.\n")
+        sys.exit(16)
+    print(f"Spend recorded: delegation={did} total={state['tokensUsed']}/{shown_budget} source={state['tokenSource']}")
 
 elif cmd == "show":
     state = read_state()
@@ -220,6 +409,11 @@ elif cmd == "show":
         sys.exit(0)
     print(f"Session: {state['card']} | Tier {state['tier']} | Branch: {state['branch']} | HEAD: {state['headCommit']}")
     print(f"Phase: {state['phase']} | Active Role: {state['activeRole']} | Attempt: {state['attempt']}")
+    ensure_breaker_fields(state)
+    budget = state.get("tokenBudget")
+    print(f"Depth: {state['depth']}/{state['maxDepth']} | Tokens: {state['tokensUsed']}/{'UNMETERED' if budget is None else budget} | Status: {state['status']}")
+    if state["gates"]:
+        print("Gates: " + ", ".join(f"{k}={v.get('approvedBy')}" for k, v in sorted(state["gates"].items())))
     if state.get("decisionsInScope"):
         print("Decisions in scope: " + ", ".join(state["decisionsInScope"]))
     if state.get("criteria"):
@@ -251,6 +445,10 @@ elif cmd == "close":
         "dead_ends_count": len(state.get("deadEnds", [])),
         "rework_post_gate2": os.environ["EF_REWORK"] == "1",
     }
+    ensure_breaker_fields(state)
+    metric["max_depth_reached"] = max([int(state.get("depth", 0))] + [int(d.get("depth", 0)) for d in state["delegations"]])
+    metric["tokens_total"] = int(state["tokensUsed"])
+    metric["breaker"] = state["status"] if state["status"] in ("DEPTH_EXCEEDED", "BUDGET_EXCEEDED") else "none"
     with open(metrics_file, "a", encoding="utf-8", newline="\n") as fh:
         fh.write(json.dumps(metric, separators=(",", ":"), ensure_ascii=False) + "\n")
     if os.environ["EF_KEEP_STATE"] != "1" and os.path.isfile(state_file):

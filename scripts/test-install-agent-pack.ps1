@@ -74,6 +74,8 @@ try {
     Assert-True (Test-Path -LiteralPath (Join-Path $Repo "prompts\12-implementor-harness.md")) "Implementor harness prompt was not installed."
     Assert-True (Test-Path -LiteralPath (Join-Path $Repo "prompts\13-tester-harness.md")) "Tester harness prompt was not installed."
     Assert-True (Test-Path -LiteralPath (Join-Path $Repo ".agents\skills\harness-cycle\scripts\supervise-harness.ps1")) "Harness supervisor was not installed."
+    Assert-True (Test-Path -LiteralPath (Join-Path $Repo ".agents\skills\compile-skills\SKILL.md")) "compile-skills skill was not installed."
+    Assert-True (Test-Path -LiteralPath (Join-Path $Repo ".agents\skills\compile-skills\scripts\compile-skills.ps1")) "compile-skills PowerShell twin was not installed."
     Assert-True (Test-Path -LiteralPath (Join-Path $Repo ".agents\skills\harness-cycle\scripts\run-implementor.ps1")) "Harness implementor runner was not installed."
     Assert-True (Test-Path -LiteralPath (Join-Path $Repo ".agents\skills\update-agent-pack\SKILL.md")) "Agent Pack update skill was not installed."
     Assert-True (Test-Path -LiteralPath (Join-Path $Repo ".agents\agents\repo-explorer.md")) "Specialist agent repo-explorer was not installed."
@@ -387,7 +389,7 @@ try {
     & git -C $Repo check-ignore -q -- .ai-memory.toml
     Assert-True ($LASTEXITCODE -eq 0) 'I7-a: .ai-memory.toml is not ignored'
     $repoGiRaw = Get-Content -LiteralPath (Join-Path $Repo '.gitignore') -Raw
-    Assert-True ($repoGiRaw.Contains('# Engineering Flow: clean install; only AGENTS.md stays versionable.')) 'I7: marker comment missing or has version'
+    Assert-True ($repoGiRaw.Contains('# SpecGuard: clean install; only AGENTS.md stays versionable.')) 'I7: marker comment missing or has version'
     $giHashI7 = (Get-FileHash -LiteralPath (Join-Path $Repo '.gitignore') -Algorithm SHA256).Hash
     & $Installer -RepoPath $Repo -Confirm:$false | Out-Null
     Assert-True ((Get-FileHash -LiteralPath (Join-Path $Repo '.gitignore') -Algorithm SHA256).Hash -eq $giHashI7) 'I7-b: .gitignore changed on reinstall'

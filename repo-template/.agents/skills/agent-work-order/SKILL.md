@@ -24,7 +24,7 @@ The implementer (harness) can be coordinator or worker, and so can the reviewer/
 ## Worker
 
 1. Verify the order is coherent and the target environment fits. Missing noncritical context can be discovered; a material unresolved choice returns BLOCKED_BY_DECISION before that change.
-2. Execute the authorized task with relevant project skills and validation. Do not broaden scope or weaken assertions. Do not invoke the coordinator again recursively.
+2. Execute the authorized task with relevant project skills and validation. Do not broaden scope or weaken assertions. Do not call the delegator back as new work (return the result to it instead). A worker may delegate downward to its own subagents only inside the authorized envelope and the circuit breakers (`ef:budget`: maximum depth and token budget); on `DEPTH_EXCEEDED` or `BUDGET_EXCEEDED` stop and return to the delegator.
 3. Do not commit, push, deploy, migrate production, modify production data, or land into another checkout without separate applicable authorization.
 4. Return COMPLETED, COMPLETED_WITH_CONCERNS, BLOCKED_BY_DECISION, or UNABLE_TO_VALIDATE with worktree/location, changed files, decisions, commands/results, deviations, risks, assumptions, and remaining work.
 5. For a decision blocker include evidence, violated constraint, options/trade-offs, recommendation, and confirmation that the material change was not performed.

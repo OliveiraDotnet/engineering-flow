@@ -147,6 +147,24 @@ else
   grep -Fq "only the harness (Implementor/Tester) runs the runners" "$harness_skill" || fail "harness-cycle/SKILL.md must state 'only the harness (Implementor/Tester) runs the runners'"
 fi
 
+# 6.3.0 contract markers: subagents per Tech Lead, circuit breakers, compile-skills
+p63_workflow="$TEMPLATE_ROOT/docs/engineering-flow/workflow.md"
+p63_roles="$TEMPLATE_ROOT/docs/engineering-flow/roles-and-handoffs.md"
+[ -f "$p63_workflow" ] || fail "Missing contract file: $p63_workflow"
+[ -f "$p63_roles" ] || fail "Missing contract file: $p63_roles"
+[ ! -f "$p63_workflow" ] || for marker in "Não há Implementor nem Tester globais" "ef:budget" "DEPTH_EXCEEDED" "BUDGET_EXCEEDED" "retorno obrigatório ao delegador" "Commit só pelo Implementor-raiz" "compile-skills"; do
+  grep -Fq "$marker" "$p63_workflow" || fail "workflow.md is missing 6.3.0 marker '$marker'"
+done
+[ ! -f "$p63_roles" ] || for marker in "TL → Implementor → Tester" "TL → Tester" "não existem Implementor nem Tester globais" "retorno obrigatório ao delegador" "DEPTH_EXCEEDED" "BUDGET_EXCEEDED"; do
+  grep -Fq "$marker" "$p63_roles" || fail "roles-and-handoffs.md is missing 6.3.0 marker '$marker'"
+done
+compile_skill="$TEMPLATE_ROOT/.agents/skills/compile-skills/SKILL.md"
+if [ -f "$compile_skill" ]; then
+  grep -Eq '^description:.*Gate 2' "$compile_skill" || fail "compile-skills/SKILL.md description must carry the Gate 2 trigger"
+else
+  fail "Missing compile-skills skill: $compile_skill"
+fi
+
 for c10_rel in \
   "prompts/12-implementor-harness.md" \
   "prompts/13-tester-harness.md" \

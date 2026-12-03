@@ -37,6 +37,9 @@ $Pwsh = (Get-Process -Id $PID).Path
 $statusFile = Join-Path $RepoRoot '.agent-pack/.runtime/test-status.json'
 if (Test-Path -LiteralPath $statusFile) { Remove-Item -LiteralPath $statusFile -Force }
 
+$brk = ef_breaker_check -RepoRoot $RepoRoot -CardId $CardId
+if ($brk -ne 0) { exit $brk }
+
 if ($DemandType -eq 'Bug' -and -not $SkipR0Red) {
     $effectiveR0 = if ($R0RedCommand) { $R0RedCommand } else { $TestCommand }
     Write-Output '========================================================'
@@ -60,6 +63,8 @@ $skillName = switch ($DemandType) {
 $attempt = 1
 $success = $false
 while ($attempt -le $MaxRetries) {
+    $brk = ef_breaker_check -RepoRoot $RepoRoot -CardId $CardId
+    if ($brk -ne 0) { exit $brk }
     Write-Output '========================================================'
     Write-Output "Ciclo de Harness: Tentativa $attempt de $MaxRetries (Card: $CardId)"
     Write-Output '========================================================'
@@ -81,6 +86,11 @@ while ($attempt -le $MaxRetries) {
     if ($TaskSpec) { $impArgs += @('-TaskSpec', $TaskSpec) }
     & $Pwsh @impArgs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $spendRc = ef_record_spend -RepoRoot $RepoRoot -LogFile (Join-Path $HarnessLogDir "${CardId}_implementor_attempt${attempt}.jsonl")
+    if ($spendRc -eq 16) {
+        $brk = ef_breaker_check -RepoRoot $RepoRoot -CardId $CardId
+        exit 16
+    }
 
     & $Pwsh -NoProfile -File (Join-Path $ScriptDir 'run-tester.ps1') `
         -CardId $CardId `

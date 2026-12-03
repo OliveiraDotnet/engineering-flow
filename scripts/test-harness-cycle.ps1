@@ -656,6 +656,12 @@ Write-Output "`$cnt|`$mOut"
     Assert-NoLiteral $fakeB2b $b2Dirs
     Assert-NoLiteral $fakeB2bUesc $b2Dirs
 
+    $hcScripts = Join-Path (Split-Path -Parent $PSScriptRoot) 'repo-template/.agents/skills/harness-cycle/scripts'
+    $sup = Get-Content -LiteralPath (Join-Path $hcScripts 'supervise-harness.ps1') -Raw
+    Assert-True ($sup -match 'Invoke-EfBreakerCheck|ef_breaker_check|BreakerCheck') '6.3.0: supervisor must call the breaker check.'
+    Assert-True ($sup -match 'RecordSpend|ef_record_spend') '6.3.0: supervisor must record spend.'
+    $rt = Get-Content -LiteralPath (Join-Path $hcScripts 'run-tester.ps1') -Raw
+    Assert-True ($rt -match 'DelegationSummary|ef_delegation_summary') '6.3.0: run-tester must append the delegation summary.'
     Write-Host 'Harness cycle PowerShell tests passed: B0, B1, B2, S1-a..e, S2-a, S3-a..f, S4-a..f.'
 }
 finally {

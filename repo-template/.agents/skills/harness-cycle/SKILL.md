@@ -84,3 +84,11 @@ pwsh -File ./.agents/skills/harness-cycle/scripts/run-implementor.ps1 `
   - `--paths` / `-Paths` (and `ef:paths`) entries must be individual file paths; a directory entry is refused with exit `5`.
   - Protected branches (`main`, `master`, `HEAD`, `AGENTS.md` `- Branches protegidas (harness): ...`, and `EF_PROTECTED_BRANCHES`) exit `3`.
   - `--allow-unvalidated` requires `--reason "<text>"` (at least 10 characters; exit `2` otherwise) and never bypasses `SECRET_IN_LOG` (`exit 6`).
+
+## Disjuntores (circuit breakers)
+
+Before each attempt `supervise-harness` consults the session-state and the `ef:budget` block of `TASK_SPEC.md`. If the delegation depth is above the maximum (default 3) it stops with `[DEPTH_EXCEEDED]` and `exit 15`; if the tokens used exceed the cycle budget it stops with `[BUDGET_EXCEEDED]` and `exit 16`. In both cases it writes `passed=false` and `reason` in `test-status.json`, returns to the Tech Lead, and does not consume an attempt or become `UNABLE_TO_VALIDATE`. Set `EF_DELEGATION_ID` so the supervisor records tokens (numbers only, from the harness `usage` in stream-json when present, otherwise an estimate marked `estimated`; never prompts or raw output). The limit of 3 attempts and the per-phase budget still apply.
+
+## Subagentes por TL
+
+There are no global Implementor/Tester: each Tech Lead creates its own Implementor, which creates its own Tester (the TL may also call the Tester directly). Recursion requires mandatory return to the delegator; only the root Implementor commits and only the Tech Lead pushes.

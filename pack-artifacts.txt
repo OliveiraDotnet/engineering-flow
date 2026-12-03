@@ -22,6 +22,17 @@ skill.shared.bugfix-dotnet|.agents/skills/bugfix-dotnet/SKILL.md|managed
 skill.shared.check-text-encoding|.agents/skills/check-text-encoding/SKILL.md|managed
 skill.shared.check-text-encoding.powershell|.agents/skills/check-text-encoding/scripts/check-mojibake.ps1|managed
 skill.shared.check-text-encoding.shell|.agents/skills/check-text-encoding/scripts/check-mojibake.sh|managed
+skill.shared.compile-skills|.agents/skills/compile-skills/SKILL.md|managed
+skill.shared.compile-skills.generalization-checklist|.agents/skills/compile-skills/references/generalization-checklist.md|managed
+skill.shared.compile-skills.review-checklist|.agents/skills/compile-skills/references/review-checklist.md|managed
+skill.shared.compile-skills.similarity-and-versioning|.agents/skills/compile-skills/references/similarity-and-versioning.md|managed
+skill.shared.compile-skills.skill-package-format|.agents/skills/compile-skills/references/skill-package-format.md|managed
+skill.shared.compile-skills.compile-skills-ps1|.agents/skills/compile-skills/scripts/compile-skills.ps1|managed
+skill.shared.compile-skills.compile-skills-sh|.agents/skills/compile-skills/scripts/compile-skills.sh|managed
+skill.shared.compile-skills.find-similar-skill-ps1|.agents/skills/compile-skills/scripts/find-similar-skill.ps1|managed
+skill.shared.compile-skills.find-similar-skill-sh|.agents/skills/compile-skills/scripts/find-similar-skill.sh|managed
+skill.shared.compile-skills.generalize-skill-ps1|.agents/skills/compile-skills/scripts/generalize-skill.ps1|managed
+skill.shared.compile-skills.generalize-skill-sh|.agents/skills/compile-skills/scripts/generalize-skill.sh|managed
 skill.shared.complete-task|.agents/skills/complete-task/SKILL.md|managed
 skill.shared.create-repo-skill|.agents/skills/create-repo-skill/SKILL.md|managed
 skill.shared.db-change-sqlserver|.agents/skills/db-change-sqlserver/SKILL.md|managed

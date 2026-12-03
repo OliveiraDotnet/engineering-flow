@@ -20,21 +20,23 @@ bash "$INSTALLER" "$REPO" --dry-run
 [ ! -e "$REPO/AGENTS.md" ]
 [ ! -e "$REPO/.agent-pack" ]
 
-GROK_ONLY="$TEMP_ROOT/grok-only"
-mkdir -p "$GROK_ONLY"
-git -C "$GROK_ONLY" init -q
-bash "$INSTALLER" "$GROK_ONLY" --integration grok --profile web,sqlserver,quality
-bash "$INSTALLER" "$GROK_ONLY"
-[ -f "$GROK_ONLY/.grok/config.toml" ]
-[ -f "$GROK_ONLY/.grok/agents/repo-explorer.md" ]
-[ -f "$GROK_ONLY/.grok/agents/frontend-web.md" ]
-[ ! -e "$GROK_ONLY/.codex" ]
-[ ! -e "$GROK_ONLY/.claude" ]
-[ ! -e "$GROK_ONLY/CLAUDE.md" ]
-[ -z "$(find "$GROK_ONLY/.agents" -name openai.yaml -print)" ]
-[ ! -e "$GROK_ONLY/.agent-pack/state.txt" ]
-if bash "$INSTALLER" "$GROK_ONLY" --integration codex,grok; then
-  echo 'Installer accepted Codex integration.' >&2
+AGNOSTIC="$TEMP_ROOT/agnostic"
+mkdir -p "$AGNOSTIC"
+git -C "$AGNOSTIC" init -q
+bash "$INSTALLER" "$AGNOSTIC" --profile web,sqlserver,quality
+bash "$INSTALLER" "$AGNOSTIC"
+[ -f "$AGNOSTIC/.agents/agents/repo-explorer.md" ]
+[ -f "$AGNOSTIC/.agents/agents/frontend-web.md" ]
+[ ! -e "$AGNOSTIC/.grok" ]
+[ ! -e "$AGNOSTIC/.codex" ]
+[ ! -e "$AGNOSTIC/.claude" ]
+[ ! -e "$AGNOSTIC/CLAUDE.md" ]
+[ -z "$(find "$AGNOSTIC/.agents" -name openai.yaml -print)" ]
+[ ! -e "$AGNOSTIC/.agent-pack/state.txt" ]
+[ -f "$AGNOSTIC/.agents/skills/delegate-to-harness/SKILL.md" ]
+[ ! -e "$AGNOSTIC/.agents/skills/delegate-to-grok-build" ]
+if bash "$INSTALLER" "$AGNOSTIC" --integration codex,grok; then
+  echo 'Installer accepted vendor integration.' >&2
   exit 1
 fi
 
@@ -68,7 +70,9 @@ bash "$INSTALLER" "$REPO"
 [ -f "$REPO/.agents/skills/harness-cycle/scripts/run-implementor.sh" ]
 [ -f "$REPO/.agents/skills/harness-cycle/scripts/run-tester.sh" ]
 [ -f "$REPO/.agents/skills/harness-cycle/scripts/supervise-harness.sh" ]
-[ -f "$REPO/.grok/skills/harness-cycle/SKILL.md" ]
+[ -f "$REPO/.agents/skills/compile-skills/SKILL.md" ]
+[ -f "$REPO/.agents/skills/compile-skills/scripts/compile-skills.sh" ]
+[ -f "$REPO/.agents/skills/compile-skills/scripts/compile-skills.ps1" ]
 [ -f "$REPO/prompts/12-implementor-harness.md" ]
 [ -f "$REPO/prompts/13-tester-harness.md" ]
 [ -f "$REPO/.agents/skills/update-agent-pack/SKILL.md" ]
@@ -79,36 +83,27 @@ bash "$INSTALLER" "$REPO"
 [ ! -e "$REPO/.codex" ]
 [ ! -e "$REPO/CLAUDE.md" ]
 [ ! -e "$REPO/.claude" ]
-[ -f "$REPO/.grok/config.toml" ]
-[ -f "$REPO/.grok/agents/repo-explorer.md" ]
-[ -f "$REPO/.grok/agents/implementer.md" ]
-[ -f "$REPO/.agents/skills/delegate-to-grok-build/SKILL.md" ]
-[ -f "$REPO/.grok/skills/delegate-to-grok-build/SKILL.md" ]
-[ ! -e "$REPO/.grok/skills/execute-codex-work-order" ]
 [ ! -e "$REPO/.codex/agents/frontend-web.toml" ]
+[ -f "$REPO/.agents/agents/repo-explorer.md" ]
+[ -f "$REPO/.agents/agents/implementer.md" ]
+[ -f "$REPO/.agents/skills/delegate-to-harness/SKILL.md" ]
+[ ! -e "$REPO/.grok" ]
 
 bash "$INSTALLER" "$REPO"
 [ ! -e "$REPO/AGENTS.md.agent-pack.new" ]
-[ ! -e "$REPO/.grok/config.toml.agent-pack.new" ]
 
 bash "$INSTALLER" "$REPO" --profile web,sqlserver,quality
-[ -f "$REPO/.grok/agents/frontend-web.md" ]
+[ -f "$REPO/.agents/agents/frontend-web.md" ]
 [ -f "$REPO/.agents/skills/web-dotnet/SKILL.md" ]
-[ -f "$REPO/.grok/skills/web-dotnet/SKILL.md" ]
 [ -f "$REPO/.agents/skills/db-change-sqlserver/SKILL.md" ]
 [ -f "$REPO/.agents/skills/db-change-sqlserver/references/sqlserver-change-gates.md" ]
 [ -f "$REPO/.agents/skills/sqlserver-structure-review/scripts/sqlserver-metadata-map.sql" ]
 [ ! -e "$REPO/.agents/skills/flutter-tests/SKILL.md" ]
 [ -f "$REPO/.agents/skills/security-review-dotnet/SKILL.md" ]
-[ -f "$REPO/.grok/agents/database-sqlserver.md" ]
-[ -f "$REPO/.grok/agents/security-reviewer.md" ]
+[ -f "$REPO/.agents/agents/database-sqlserver.md" ]
+[ -f "$REPO/.agents/agents/security-reviewer.md" ]
 [ ! -e "$REPO/CLAUDE.md" ]
 [ ! -e "$REPO/.codex" ]
-cmp -s "$REPO/.agents/skills/bootstrap-dotnet-repo/SKILL.md" "$REPO/.grok/skills/bootstrap-dotnet-repo/SKILL.md"
-[ -f "$REPO/.grok/skills/db-change-sqlserver/SKILL.md" ]
-[ -f "$REPO/.grok/skills/sqlserver-structure-review/scripts/find-sqlserver-references.ps1" ]
-[ ! -e "$REPO/.grok/skills/flutter-tests/SKILL.md" ]
-[ -f "$REPO/.grok/skills/security-review-dotnet/SKILL.md" ]
 
 echo "# local change" >> "$REPO/AGENTS.md"
 bash "$INSTALLER" "$REPO"
@@ -125,17 +120,6 @@ bash "$INSTALLER" "$REPO" --force
 grep -Fq "# local change" "$REPO/AGENTS.md"
 [ ! -e "$REPO/AGENTS.md.agent-pack.new" ]
 find "$REPO" -maxdepth 1 -type f -name 'AGENTS.md.agent-pack.backup-*' | grep -q .
-
-echo "# local Grok change" >> "$REPO/.grok/config.toml"
-bash "$INSTALLER" "$REPO"
-[ -f "$REPO/.grok/config.toml.agent-pack.new" ]
-
-bash "$INSTALLER" "$REPO" --force
-cmp -s "$REPO/.grok/config.toml" "$TEMPLATE/.grok/config.toml"
-find "$REPO/.grok" -maxdepth 1 -type f -name 'config.toml.agent-pack.backup-*' | grep -q .
-
-GROK_HOME="$TEMP_ROOT/custom-grok-home" bash "$INSTALLER" "$REPO" --install-global
-[ -f "$TEMP_ROOT/custom-grok-home/AGENTS.md" ]
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 sha256_file() { sha256sum "$1" | cut -d' ' -f1; }
@@ -294,7 +278,7 @@ printf '%s\n' "$err_i6_fail" | grep -q 'AGENTS.md is still ignored after appendi
 
 # I7-a & I7-b: .ai-memory.toml is ignored and reinstall is idempotent
 git -C "$REPO" check-ignore -q -- .ai-memory.toml || fail "I7-a: .ai-memory.toml is not ignored"
-grep -Fq '# Engineering Flow: clean install; only AGENTS.md stays versionable.' "$REPO/.gitignore" || fail "I7: marker comment missing or has version"
+grep -Fq '# SpecGuard: clean install; only AGENTS.md stays versionable.' "$REPO/.gitignore" || fail "I7: marker comment missing or has version"
 gi_hash_i7="$(sha256_file "$REPO/.gitignore")"
 bash "$INSTALLER" "$REPO" >/dev/null
 [ "$(sha256_file "$REPO/.gitignore")" = "$gi_hash_i7" ] || fail "I7-b: .gitignore changed on reinstall"
