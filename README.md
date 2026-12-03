@@ -2,7 +2,7 @@
 
 > **Governança determinística de engenharia assistida por IA: agnóstico de ferramenta, 99,9% desacoplado do projeto, com cache estruturado de contexto, arquitetura verificável e entrega por card.**
 
-Versão atual: **`6.3.0`** · [Releases no GitHub](https://github.com/OliveiraDotnet/engineering-flow/releases) · [Índice de Skills](SKILLS-INDEX.md) · [Manual de Uso](MANUAL_DE_USO.md) · [Guia Detalhado](INSTRUCOES_DETALHADAS.md) · [Changelog](CHANGELOG.md)
+Versão atual: **`6.3.1`** · [Releases no GitHub](https://github.com/OliveiraDotnet/engineering-flow/releases) · [Índice de Skills](SKILLS-INDEX.md) · [Manual de Uso](MANUAL_DE_USO.md) · [Guia Detalhado](INSTRUCOES_DETALHADAS.md) · [Changelog](CHANGELOG.md)
 
 ---
 
@@ -24,6 +24,7 @@ O **SpecGuard 6** (evolução do **Engineering Flow**) é um framework operacion
   - **`.agents/tools/verify-envelope.{ps1,sh}`:** trava determinística pré-Gate 2 instalada no repositório destino que valida branches protegidas (`main`/`master`, `EF_PROTECTED_BRANCHES` e `AGENTS.md`), blast radius 100% dentro de `ef:paths`, zero arquivo operacional no staging, `test-status.json` aprovado para o card ativo e `secretScan == clean`.
   - **Fitness Functions Arquiteturais:** receita integrada ao `harness-cycle` (`NetArchTest`, `dependency-cruiser`, `ArchUnit`) para barrar erosão arquitetural automaticamente antes do Gate 2.
   - **`.agent-pack/.runtime/metrics.jsonl`:** telemetria local append-only (1 linha JSON/card) para medir gargalos reais sem servidor externo.
+- **Registro de aprendizado com filtro de evidência (6.3.1):** `complete-task` é o único escritor depois do Gate 2; uma lição só entra em `docs/ai/` ou no `ai-memory` com abertura e revalidação independente. Sem fechamento, nada é gravado. Chave de idempotência, `ef_scan` e destinos estão na skill `maintain-agent-memory`.
 - **Subagentes por Tech Lead e Disjuntores (6.3.0):** não existem Implementor nem Tester globais; cada TL cria o seu Implementor, que cria o seu Tester (o TL também chama o Tester direto), com retorno obrigatório ao delegador. Disjuntores `DEPTH_EXCEEDED` (exit 15, profundidade máxima padrão 3) e `BUDGET_EXCEEDED` (exit 16, orçamento de tokens por ciclo, `ef:budget`) param o ciclo e devolvem ao TL; `session-state delegate`/`spend` registram a cadeia.
 - **Skill `compile-skills` (6.3.0):** depois do Gate 2 e antes do `session-state close`, transforma um ciclo validado em Skill versionada **em staging**, generalizada (sem cliente/segredo/LGPD) e promovida ao repositório de Skills só com revisão humana.
 - **100% Agnóstico de Ferramenta:** funciona em modo **Standalone** (1 harness) ou **Multi-Agente** (`sessao-por-papel` / subagentes), com especialização para **.NET moderno e .NET Framework**, **Web Forms**, **ASP clássico**, **HTML/CSS/JavaScript/TypeScript**, **SQL Server** e **Mobile**.
@@ -114,10 +115,10 @@ No **SpecGuard 6**, instalar o fluxo em um repositório de equipe é limpo por p
 
 ### Baixar ou Clonar
 
-Baixe o pacote da [Release `v6.3.0`](https://github.com/OliveiraDotnet/engineering-flow/releases/tag/v6.3.0) ou clone o repositório:
+Baixe o pacote da [Release `v6.3.1`](https://github.com/OliveiraDotnet/engineering-flow/releases/tag/v6.3.1) ou clone o repositório:
 
 ```bash
-git clone --branch v6.3.0 https://github.com/OliveiraDotnet/engineering-flow.git
+git clone --branch v6.3.1 https://github.com/OliveiraDotnet/engineering-flow.git
 ```
 
 ### Instalar em um Repositório Alvo
@@ -173,7 +174,7 @@ bash ./scripts/update-agent-pack.sh /caminho/do/repositorio --apply
 .\scripts\update-agent-pack.ps1 -RepoPath 'C:\src\Sistema' -Apply -Confirm:$false
 ```
 
-`pack-manifest.txt`, `pack-artifacts.txt` e `pack-version.txt` definem artefatos e propriedade (`managed`, `merge`, `seed`). Catálogos de compatibilidade permanecem em `compat/releases/` (`1.1.0` a `6.3.0`).
+`pack-manifest.txt`, `pack-artifacts.txt` e `pack-version.txt` definem artefatos e propriedade (`managed`, `merge`, `seed`). Catálogos de compatibilidade permanecem em `compat/releases/` (`1.1.0` a `6.3.1`).
 
 ---
 

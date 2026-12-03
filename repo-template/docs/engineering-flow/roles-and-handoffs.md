@@ -145,6 +145,10 @@ flowchart TD
 | Ajustar telas **já programadas** pelo `Implementor`: alinhamento, espaçamento, CSS, componentes visuais reutilizáveis, responsividade e acessibilidade | Criar telas, rotas, menus ou alterar ordem funcional/regras/binding |
 | Manter padrões visuais documentados (cores, tipografia, estados visuais com texto além da cor) | Alterar acesso a dados, permissões ou contratos de API |
 
+### 4.6 Subagentes especializados sob demanda
+
+Alguns Tech Leads criam, sob demanda e dentro do `ef:budget` do Gate 1, papéis além de Implementor e Tester: **analista de segurança**, **analista funcional**, **designer UX** e **desenvolvedor**. São instâncias efêmeras do TL, com retorno obrigatório ao delegador, e respeitam os disjuntores. O desenvolvedor segue o mesmo modelo do Implementor (só o Implementor-raiz comita). A regra de aprendizado é a mesma para os seis tipos e está na skill `maintain-agent-memory` (abertura, prova de fechamento com revalidação independente, destino, chave de idempotência). Só o Tech Lead, via `complete-task` depois do Gate 2, grava a lição; subagentes apenas propõem candidatos em `EVIDENCIA.md`. Sem evidência de fechamento, não gravar.
+
 ---
 
 ## 5. Dono de cada arquivo e pasta
@@ -152,7 +156,8 @@ flowchart TD
 | Caminho / Artefato | Dono (quem escreve) | Demais papéis |
 |---|---|---|
 | `AGENTS.md` | `Tech Lead` (após aprovação/bootstrap) | Todos leem na entrada |
-| `docs/ai/project-map.md`, `architecture.md`, `database.md`, `domain-glossary.md` | `Tech Lead` | Consultam sob demanda |
+| `docs/ai/project-map.md`, `architecture.md`, `database.md`, `domain-glossary.md`, `runbook.md` | `Tech Lead` | Consultam sob demanda |
+| `docs/ai/recurring-bugs.md` (e demais lições em `docs/ai/` / `ai-memory`) | `Tech Lead` via `complete-task` / `maintain-agent-memory` depois do Gate 2, só com prova de fechamento | Subagentes propõem candidatos em `EVIDENCIA.md`; o Tester nunca é escritor; sem evidência de fechamento, não gravar |
 | `docs/ai/decisions-and-pendencies.md` | `Tech Lead` / `Engenheiro-Chefe` (registra decisões do `Aprovador Humano`) | `Implementor` e `Tester` leem antes de agir |
 | `docs/ai/external-boundaries.md` | `Tech Lead` (aprovado pelo `Aprovador Humano`) | `Implementor` e `Tester` conferem |
 | `Planejamento/DEMANDAS.md` e `Planejamento/scripts/*` | `Tech Lead` e `Engenheiro-Chefe` | Somente leitura |
@@ -215,6 +220,7 @@ O contrato em disco (`AGENTS.md`, `DEMANDAS.md`, `TASK_SPEC.md`, `EVIDENCIA.md`,
 | `Tester` | `PASSED` + `EVIDENCIA.md` limpa | `Tech Lead` (revisar diff/evidência e pedir Gate 2 ao humano) |
 | `Tech Lead` | Pede Tester direto (ou o `Implementor` cria o seu Tester) dentro de `ef:budget` | `Tester` (subagente efêmero do TL; retorno ao delegador) |
 | Qualquer subagente | `DEPTH_EXCEEDED` (15) ou `BUDGET_EXCEEDED` (16) | Delegador / `Tech Lead` (ciclo parado; nova aprovação humana para continuar) |
-| `Tech Lead` | Gate 2 aprovado e card com `- Gera Skill: sim`, antes do `session-state close` | `compile-skills` (staging + revisão humana) |
+| `Tech Lead` | Gate 2 aprovado, antes do `session-state close` | `maintain-agent-memory` (único escritor; filtro de evidência e chave de dedupe; destinos `docs/ai/` e `ai-memory`; sem prova de fechamento, não gravar). O Tester e os demais subagentes só propõem candidatos em `EVIDENCIA.md`; nunca disparam a skill. |
+| `Tech Lead` | Gate 2 aprovado e card com `- Gera Skill: sim`, antes do `session-state close` (depois do filtro de memória) | `compile-skills` (staging + revisão humana) |
 | `Tech Lead` | OK explícito do Aprovador Humano no Gate 2 | `Implementor` (`Commit Gate 2` só com `ef:paths` + remover `task.lock`) |
 | `Implementor` | Commit do Gate 2 concluído (com hash) | `Tech Lead` (push, PR, merge em homologação, atualização de `DEMANDAS.md`) |

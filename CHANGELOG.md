@@ -1,5 +1,18 @@
 # SpecGuard 6 (Engineering Flow) changelog
 
+## 6.3.1 — 2026-12-03 (Registro de aprendizado com filtro de evidência)
+
+- **Filtro mínimo de desperdício na memória do repositório:** uma lição só é gravada em `docs/ai/` ou no `ai-memory` quando o ciclo **fecha com prova** (abertura com evidência **e** correção com revalidação independente). Sem prova de fechamento — tentativas abertas, falhas sem correção validada, palpites, observações temporárias — nada é gravado.
+- **Escritor único após o Gate 2:** `complete-task` (Tech Lead) é o único escritor, depois do Gate 2 e antes de `session-state close`. No `PASSED` do `harness-cycle`, só candidato na seção "Lições e regras" de `EVIDENCIA.md` — nada é gravado em `docs/ai/`, `ai-memory` ou `AGENTS.md` (evita `verify-envelope` exit 11). O Tester nunca é escritor.
+- **Revalidação independente:** papel diferente do autor da correção e artefato obrigatório (por exemplo `test-status.json` com `passed=true` e log mascarado, re-scan limpo ou registro de Gate). O Implementor não fecha a lição com a suíte que ele mesmo rodou.
+- **Chave de idempotência:** hash SHA-256 de `tipo+escopo+causa` normalizados; reexecução atualiza a entrada existente, não duplica (`Dedupe-Key`).
+- **PII e segredos:** o texto da lição e o destino passam por `ef_scan` antes da gravação; scan sujo recusa a escrita. Proibidos CPF, CNPJ, e-mail pessoal, telefone, dado bancário, credenciais, tokens e connection strings.
+- A regra vale para **todos** os tipos de subagente: Implementor, Tester e os especializados sob demanda (analista de segurança, analista funcional, designer UX, desenvolvedor). Formato mínimo, tabela por tipo e destinos estão na skill `maintain-agent-memory`.
+- Contrato e diretrizes alinhados: `workflow.md`, `roles-and-handoffs.md` (§4.6 remete à skill; transição do hook no Tech Lead após o Gate 2), prompts `11-complete-task` / `12-implementor-harness` / `13-tester-harness` / `06-update-agent-memory`, e o template de `docs/ai/recurring-bugs.md`.
+- **Teste:** `scripts/test-maintain-agent-memory.{sh,ps1}` com a fixture `tests/fixtures/learning-evidence/open-cycle` prova que, sem fechamento, nada é gravado.
+- `pack-version.txt` = `6.3.1`. `compat/releases/6.3.1.txt`.
+- **Não muda:** Gate 1/Gate 2 humanos; `compile-skills` continua só após o Gate 2; `deadEnds` no `session-state` continuam transitórios; nenhum código de negócio alterado.
+
 ## 6.3.0 — 2026-12-02 (Skill `compile-skills`, Subagentes por Tech Lead e Disjuntores)
 
 - **Nova skill `compile-skills` (`repo-template/.agents/skills/compile-skills/`):** depois do Gate 2 e antes de `session-state close`, gera uma Skill versionada em staging (`.agent-pack/skills-staging/<card>/`) a partir do ciclo validado.
