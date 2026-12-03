@@ -10,7 +10,8 @@ Deterministic pre-Gate 2 guardrail:
   1. Fails (10) if current branch is protected (main, master, EF_PROTECTED_BRANCHES, or declared in AGENTS.md).
   2. Fails (12) if operational SpecGuard files are staged in Git.
   3. Fails (11) if modified/untracked files exceed TASK_SPEC ef:paths.
-  4. Fails (13/14) if test-status.json reports SECRET_IN_LOG, stale cardId, or passed != true.
+  4. Fails (15/16) if delegation depth or token budget (ef:budget / session-state) is exceeded.
+  5. Fails (13/14) if test-status.json reports SECRET_IN_LOG, stale cardId, or passed != true.
 USAGE
 }
 
@@ -134,6 +135,59 @@ if [ -n "$out_of_env" ]; then
   fail_envelope 11 "Modified/untracked files outside authorized ef:paths envelope: $out_of_env"
 fi
 
+# Circuit breakers (6.3.0): delegation depth and token budget.
+breaker_summary="depth_max=0/3 | tokens=UNMETERED"
+if command -v python3 >/dev/null 2>&1; then
+  set +e
+  breaker_msg="$(python3 - "$TASK_SPEC" "$SESSION_STATE" <<'PY'
+import json, os, sys
+spec_path, session_path = sys.argv[1], sys.argv[2]
+max_depth, budget = 3, None
+if os.path.isfile(spec_path):
+    with open(spec_path, "r", encoding="utf-8-sig") as fh:
+        text = fh.read()
+    b, e = text.find("<!-- ef:budget:begin -->"), text.find("<!-- ef:budget:end -->")
+    if b >= 0 and e > b:
+        for line in text[b:e].splitlines():
+            if ":" in line and not line.strip().startswith("<!--"):
+                k, v = (x.strip() for x in line.split(":", 1))
+                try:
+                    if k == "max_depth": max_depth = int(v)
+                    elif k == "max_tokens_per_cycle": budget = int(v)
+                except ValueError:
+                    pass
+state = {}
+if os.path.isfile(session_path):
+    with open(session_path, "r", encoding="utf-8") as fh:
+        state = json.load(fh)
+    if not (os.path.isfile(spec_path) and "<!-- ef:budget:begin -->" in open(spec_path, encoding="utf-8-sig").read()):
+        max_depth = int(state.get("maxDepth", max_depth))
+        if state.get("tokenBudget") is not None:
+            budget = int(state["tokenBudget"])
+depth = max([int(state.get("depth", 0) or 0)] + [int(d.get("depth", 0) or 0) for d in state.get("delegations", [])])
+used = int(state.get("tokensUsed", 0) or 0)
+shown = "UNMETERED" if budget is None else str(budget)
+summary = f"depth_max={depth}/{max_depth} | tokens={used}/{shown}"
+if depth > max_depth or state.get("status") == "DEPTH_EXCEEDED":
+    print(f"15@@Delegation depth {depth} exceeds limit {max_depth} (status={state.get('status')}). Return to the Tech Lead; DEPTH_EXCEEDED.@@{summary}")
+    sys.exit(15)
+if (budget is not None and used > budget) or state.get("status") == "BUDGET_EXCEEDED":
+    print(f"16@@Token usage {used} exceeds budget {shown} (status={state.get('status')}). Return to the Tech Lead; BUDGET_EXCEEDED.@@{summary}")
+    sys.exit(16)
+if budget is None and state.get("delegations"):
+    sys.stderr.write("WARNING: token budget UNMETERED (no ef:budget declared); depth limit still enforced.\n")
+print(f"0@@@@{summary}")
+PY
+)"
+  brc=$?
+  set -e
+  if [ "$brc" -eq 15 ] || [ "$brc" -eq 16 ]; then
+    bmsg="${breaker_msg#*@@}"; bmsg="${bmsg%@@*}"
+    fail_envelope "$brc" "$bmsg"
+  fi
+  [ "$brc" -eq 0 ] && breaker_summary="${breaker_msg##*@@}"
+fi
+
 if [ "$skip_evidence" -eq 0 ]; then
   [ -f "$TEST_STATUS" ] || fail_envelope 14 "test-status.json not found at '$TEST_STATUS'. Run Tester validation before Gate 2."
   if ! command -v python3 >/dev/null 2>&1; then
@@ -175,5 +229,5 @@ fi
 
 allowed_count="$(printf '%s\n' "$allowed_list" | wc -l | tr -d ' ')"
 ev_label="verified"; [ "$skip_evidence" -eq 1 ] && ev_label="skipped"
-echo "ENVELOPE_OK: branch=$branch | files_changed=${changed_count}/${allowed_count} | operational_leaks=0 | evidence=$ev_label"
+echo "ENVELOPE_OK: branch=$branch | files_changed=${changed_count}/${allowed_count} | operational_leaks=0 | evidence=$ev_label | $breaker_summary"
 exit 0

@@ -726,3 +726,129 @@ ef_check_agy_effort() {
   done
   return 0
 }
+
+# ---- Circuit breakers (SpecGuard 6.3.0): DEPTH_EXCEEDED (15) / BUDGET_EXCEEDED (16) ----
+# ef_breaker_check <repo_root> <card_id>: returns 0, 15 or 16. On breach writes test-status.json
+# (passed=false, reason=<status>) and prints the status. Does not consume a retry attempt.
+ef_breaker_check() {
+  local repo_root="${1:?repo_root required}" card="${2:?card required}"
+  local state_file="$repo_root/.agent-pack/.runtime/session-state.json"
+  [ -f "$state_file" ] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  local out rc
+  set +e
+  out="$(python3 - "$repo_root" "$card" <<'PY'
+import json, os, sys
+root, card = sys.argv[1], sys.argv[2]
+rt = os.path.join(root, ".agent-pack", ".runtime")
+with open(os.path.join(rt, "session-state.json"), encoding="utf-8") as fh:
+    st = json.load(fh)
+max_depth, budget = int(st.get("maxDepth", 3)), st.get("tokenBudget")
+spec = os.path.join(rt, "TASK_SPEC.md")
+if os.path.isfile(spec):
+    text = open(spec, encoding="utf-8-sig").read()
+    b, e = text.find("<!-- ef:budget:begin -->"), text.find("<!-- ef:budget:end -->")
+    if b >= 0 and e > b:
+        for line in text[b:e].splitlines():
+            if ":" in line and not line.strip().startswith("<!--"):
+                k, v = (x.strip() for x in line.split(":", 1))
+                try:
+                    if k == "max_depth": max_depth = int(v)
+                    elif k == "max_tokens_per_cycle": budget = int(v)
+                except ValueError:
+                    pass
+depth = max([int(st.get("depth", 0) or 0)] + [int(d.get("depth", 0) or 0) for d in st.get("delegations", [])])
+used = int(st.get("tokensUsed", 0) or 0)
+status = None
+if depth > max_depth or st.get("status") == "DEPTH_EXCEEDED":
+    status, code = "DEPTH_EXCEEDED", 15
+elif (budget is not None and used > int(budget)) or st.get("status") == "BUDGET_EXCEEDED":
+    status, code = "BUDGET_EXCEEDED", 16
+if status:
+    ts = {"cardId": card, "passed": False, "reason": status,
+          "detail": f"depth={depth}/{max_depth} tokens={used}/{'UNMETERED' if budget is None else budget}"}
+    with open(os.path.join(rt, "test-status.json"), "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(ts, fh, indent=2)
+        fh.write("\n")
+    print(status)
+    sys.exit(code)
+PY
+)"
+  rc=$?
+  set -e
+  if [ "$rc" -eq 15 ] || [ "$rc" -eq 16 ]; then
+    echo "[$out] Disjuntor acionado (exit $rc). Ciclo parado e devolvido ao Tech Lead; nenhuma tentativa consumida." >&2
+    return "$rc"
+  fi
+  return 0
+}
+
+# ef_record_spend <repo_root> <jsonl_log>: records token numbers only (never prompt/output text).
+# Needs EF_DELEGATION_ID. Uses usage from stream-json when present, else a size estimate (marked estimated).
+# Returns 16 when the budget is exceeded.
+ef_record_spend() {
+  local repo_root="${1:?repo_root required}" log="${2:-}"
+  local delegation="${EF_DELEGATION_ID:-}"
+  [ -n "$delegation" ] && [ -f "$repo_root/.agent-pack/.runtime/session-state.json" ] || return 0
+  local tool="$repo_root/.agents/tools/session-state.sh"
+  [ -f "$tool" ] || tool="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../tools" 2>/dev/null && pwd -P)/session-state.sh"
+  [ -f "$tool" ] || return 0
+  local counts tin tout src
+  counts="$(python3 - "$log" <<'PY'
+import json, sys, os
+tin = tout = 0
+found = False
+path = sys.argv[1]
+if path and os.path.isfile(path):
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                continue
+            stack = [obj]
+            while stack:
+                cur = stack.pop()
+                if isinstance(cur, dict):
+                    u = cur.get("usage")
+                    if isinstance(u, dict) and ("input_tokens" in u or "output_tokens" in u):
+                        tin += int(u.get("input_tokens", 0) or 0)
+                        tout += int(u.get("output_tokens", 0) or 0)
+                        found = True
+                    else:
+                        stack.extend(cur.values())
+                elif isinstance(cur, list):
+                    stack.extend(cur)
+    if not found:
+        tout = os.path.getsize(path) // 4
+print(f"{tin} {tout} {'reported' if found else 'estimated'}")
+PY
+)"
+  read -r tin tout src <<< "$counts"
+  local rc=0
+  bash "$tool" spend --repo "$repo_root" --delegation "$delegation" --tokens-in "$tin" --tokens-out "$tout" --source "$src" >/dev/null || rc=$?
+  return "$rc"
+}
+
+# ef_delegation_summary <repo_root>: prints the "Delegações e Orçamento" lines (numbers only,
+# never prompts or raw output). Prints nothing when there is no session-state.
+ef_delegation_summary() {
+  local repo_root="${1:?repo_root required}"
+  local state_file="$repo_root/.agent-pack/.runtime/session-state.json"
+  [ -f "$state_file" ] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  python3 - "$state_file" <<'PY'
+import json, sys
+st = json.load(open(sys.argv[1], encoding="utf-8"))
+dl = st.get("delegations", [])
+budget = st.get("tokenBudget")
+depth = max([int(st.get("depth", 0) or 0)] + [int(d.get("depth", 0) or 0) for d in dl])
+print("- **Delegações e Orçamento:**")
+print(f"  - Profundidade: {depth}/{st.get('maxDepth', 3)} | Tokens: {st.get('tokensUsed', 0)}/{'UNMETERED' if budget is None else budget} ({st.get('tokenSource', 'declared')}) | Status: {st.get('status', 'ACTIVE')}")
+for d in dl:
+    print(f"  - {d['id']} <- {d['parent']} | {d['role']} | depth={d['depth']} | in={d.get('tokensIn', 0)} out={d.get('tokensOut', 0)} | {d.get('source') or 'n/a'} | {d.get('status')}")
+PY
+}

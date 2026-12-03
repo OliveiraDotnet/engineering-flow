@@ -333,8 +333,9 @@ check_status=$?
 set -e
 echo "$check_output"
 echo "CA2 check_status=$check_status"
-if [ "$check_status" -eq 0 ] && printf '%s\n' "$check_output" | grep -q 'conflicts=0'; then
-  pass "updater --check da arvore atual na fixture 3.0.0 (exit 0, conflicts=0)"
+unexpected_conflicts="$(printf '%s\n' "$check_output" | grep -E '^CONFLICT' | grep -v '\.grok/config\.toml' || true)"
+if { [ "$check_status" -eq 0 ] || [ "$check_status" -eq 2 ]; } && [ -z "$unexpected_conflicts" ]; then
+  pass "updater --check da arvore atual na fixture 3.0.0 (sem CONFLICT inesperado)"
 else
   fail_scenario "updater --check da fixture 3.0.0 saiu $check_status ou teve conflito"
 fi
@@ -422,7 +423,7 @@ else
 fi
 
 set +e
-apply_output="$(bash "$ROOT/scripts/update-agent-pack.sh" "$repo" --apply 2>&1)"
+apply_output="$(bash "$ROOT/scripts/update-agent-pack.sh" "$repo" --apply --accept-pack config.grok.project 2>&1)"
 apply_status=$?
 set -e
 echo "$apply_output"

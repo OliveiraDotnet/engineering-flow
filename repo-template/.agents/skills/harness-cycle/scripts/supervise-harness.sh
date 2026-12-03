@@ -57,6 +57,8 @@ ef_load_secrets "$REPO_ROOT" "$HARNESS_LOG_DIR" || exit $?
 
 rm -f -- "$REPO_ROOT/.agent-pack/.runtime/test-status.json"
 
+ef_breaker_check "$REPO_ROOT" "$card_id" || exit $?
+
 if [ "$demand_type" = "Bug" ] && [ "$skip_r0_red" != true ]; then
   effective_r0_cmd="${r0_red_cmd:-$test_cmd}"
   echo "========================================================"
@@ -85,6 +87,7 @@ esac
 attempt=1
 success=false
 while [ "$attempt" -le "$max_retries" ]; do
+  ef_breaker_check "$REPO_ROOT" "$card_id" || exit $?
   echo "========================================================"
   echo "Ciclo de Harness: Tentativa $attempt de $max_retries (Card: $card_id)"
   echo "========================================================"
@@ -105,6 +108,14 @@ while [ "$attempt" -le "$max_retries" ]; do
   set -e
   if [ "$imp_rc" -ne 0 ]; then
     exit "$imp_rc"
+  fi
+  set +e
+  ef_record_spend "$REPO_ROOT" "$HARNESS_LOG_DIR/${card_id}_implementor_attempt${attempt}.jsonl"
+  spend_rc=$?
+  set -e
+  if [ "$spend_rc" -eq 16 ]; then
+    ef_breaker_check "$REPO_ROOT" "$card_id" || exit $?
+    exit 16
   fi
 
   set +e

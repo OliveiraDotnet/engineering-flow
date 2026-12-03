@@ -7,6 +7,15 @@ SKILLS_ROOT="$PACK_ROOT/repo-template/.agents/skills"
 PACK_VERSION_FILE="$PACK_ROOT/pack-version.txt"
 OUTPUT="$PACK_ROOT/SKILLS-INDEX.md"
 
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --skills-root) SKILLS_ROOT="$(cd "${2:?--skills-root requires a value}" && pwd -P)"; shift 2 ;;
+    --output) OUTPUT="${2:?--output requires a value}"; shift 2 ;;
+    -h|--help) echo "Usage: generate-skills-index.sh [--skills-root <dir>] [--output <file>]"; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+
 [ -d "$SKILLS_ROOT" ] || { echo "Missing skills root: $SKILLS_ROOT" >&2; exit 1; }
 [ -f "$PACK_VERSION_FILE" ] || { echo "Missing pack version file: $PACK_VERSION_FILE" >&2; exit 1; }
 pack_version="$(tr -d '\r\n[:space:]' < "$PACK_VERSION_FILE")"

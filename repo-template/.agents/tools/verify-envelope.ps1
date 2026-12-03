@@ -124,6 +124,57 @@ if ($outOfEnvelope.Count -gt 0) {
     Fail-Envelope 11 ("Modified/untracked files outside authorized ef:paths envelope: " + ($outOfEnvelope -join ', '))
 }
 
+# Circuit breakers (6.3.0): delegation depth (15) and token budget (16).
+$maxDepthLimit = 3
+$tokenBudgetLimit = $null
+$specHasBudget = $false
+if (Test-Path -LiteralPath $TaskSpecPath -PathType Leaf) {
+    $specText = [IO.File]::ReadAllText($TaskSpecPath)
+    $bb = $specText.IndexOf('<!-- ef:budget:begin -->')
+    $be = $specText.IndexOf('<!-- ef:budget:end -->')
+    if ($bb -ge 0 -and $be -gt $bb) {
+        $specHasBudget = $true
+        foreach ($bl in ($specText.Substring($bb, $be - $bb) -split "`r?`n")) {
+            if ($bl.Contains(':') -and -not $bl.TrimStart().StartsWith('<!--')) {
+                $kv = $bl.Split(':', 2)
+                $kk = $kv[0].Trim(); $vv = $kv[1].Trim()
+                $num = 0L
+                if ($kk -eq 'max_depth' -and [long]::TryParse($vv, [ref]$num)) { $maxDepthLimit = [int]$num }
+                elseif ($kk -eq 'max_tokens_per_cycle' -and [long]::TryParse($vv, [ref]$num)) { $tokenBudgetLimit = $num }
+            }
+        }
+    }
+}
+$depthReached = 0
+$tokensUsedNow = 0L
+$breakerStatus = ''
+$hasDelegations = $false
+if (Test-Path -LiteralPath $SessionStatePath -PathType Leaf) {
+    $bs = [IO.File]::ReadAllText($SessionStatePath) | ConvertFrom-Json
+    $props = $bs.PSObject.Properties.Name
+    if (-not $specHasBudget) {
+        if ($props -contains 'maxDepth') { $maxDepthLimit = [int]$bs.maxDepth }
+        if (($props -contains 'tokenBudget') -and $null -ne $bs.tokenBudget) { $tokenBudgetLimit = [long]$bs.tokenBudget }
+    }
+    if ($props -contains 'depth') { $depthReached = [int]$bs.depth }
+    if ($props -contains 'delegations') {
+        foreach ($dn in @($bs.delegations)) { $hasDelegations = $true; if ([int]$dn.depth -gt $depthReached) { $depthReached = [int]$dn.depth } }
+    }
+    if ($props -contains 'tokensUsed') { $tokensUsedNow = [long]$bs.tokensUsed }
+    if ($props -contains 'status') { $breakerStatus = [string]$bs.status }
+}
+$tokenShown = if ($null -eq $tokenBudgetLimit) { 'UNMETERED' } else { [string]$tokenBudgetLimit }
+$breakerSummary = "depth_max=$depthReached/$maxDepthLimit | tokens=$tokensUsedNow/$tokenShown"
+if ($depthReached -gt $maxDepthLimit -or $breakerStatus -eq 'DEPTH_EXCEEDED') {
+    Fail-Envelope 15 "Delegation depth $depthReached exceeds limit $maxDepthLimit (status=$breakerStatus). Return to the Tech Lead; DEPTH_EXCEEDED."
+}
+if (($null -ne $tokenBudgetLimit -and $tokensUsedNow -gt $tokenBudgetLimit) -or $breakerStatus -eq 'BUDGET_EXCEEDED') {
+    Fail-Envelope 16 "Token usage $tokensUsedNow exceeds budget $tokenShown (status=$breakerStatus). Return to the Tech Lead; BUDGET_EXCEEDED."
+}
+if ($null -eq $tokenBudgetLimit -and $hasDelegations) {
+    [Console]::Error.WriteLine('WARNING: token budget UNMETERED (no ef:budget declared); depth limit still enforced.')
+}
+
 # 4. Test status, stale card mismatch & secret scan check (Gate 2 readiness)
 if (-not $SkipEvidenceCheck) {
     if (-not (Test-Path -LiteralPath $TestStatusPath -PathType Leaf)) {
@@ -159,5 +210,5 @@ if (-not $SkipEvidenceCheck) {
     }
 }
 
-Write-Output "ENVELOPE_OK: branch=$Branch | files_changed=$($changedFiles.Count)/$($allowedPaths.Count) | operational_leaks=0 | evidence=$(if ($SkipEvidenceCheck) { 'skipped' } else { 'verified' })"
+Write-Output "ENVELOPE_OK: branch=$Branch | files_changed=$($changedFiles.Count)/$($allowedPaths.Count) | operational_leaks=0 | evidence=$(if ($SkipEvidenceCheck) { 'skipped' } else { 'verified' }) | $breakerSummary"
 exit 0

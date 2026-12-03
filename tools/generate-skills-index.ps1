@@ -1,14 +1,17 @@
 ﻿#Requires -Version 7
 [CmdletBinding()]
-param()
+param(
+    [string]$SkillsRoot = '',
+    [string]$OutputPath = ''
+)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $PackRoot = Split-Path -Parent $PSScriptRoot
-$SkillsRoot = Join-Path $PackRoot 'repo-template/.agents/skills'
+if ($SkillsRoot) { $SkillsRoot = (Resolve-Path -LiteralPath $SkillsRoot).Path } else { $SkillsRoot = Join-Path $PackRoot 'repo-template/.agents/skills' }
 $PackVersionFile = Join-Path $PackRoot 'pack-version.txt'
-$Output = Join-Path $PackRoot 'SKILLS-INDEX.md'
+$Output = if ($OutputPath) { $OutputPath } else { Join-Path $PackRoot 'SKILLS-INDEX.md' }
 
 if (-not (Test-Path -LiteralPath $SkillsRoot -PathType Container)) {
     throw "Missing skills root: $SkillsRoot"

@@ -22,6 +22,8 @@ bash "$INSTALLER" "$empty" --profile core
 [ -f "$empty/.agents/agents/repo-explorer.md" ] || fail 'Empty specialist agent missing'
 [ -f "$empty/.agents/tools/verify-envelope.sh" ] || fail 'Empty verify-envelope tool missing'
 [ -f "$empty/.agents/tools/session-state.sh" ] || fail 'Empty session-state tool missing'
+[ -f "$empty/.agents/skills/compile-skills/SKILL.md" ] || fail 'compile-skills skill missing in empty install'
+[ -f "$empty/.agents/skills/compile-skills/scripts/find-similar-skill.sh" ] || fail 'compile-skills scripts missing in empty install'
 [ -f "$empty/.agents/tools/task-lock.sh" ] || fail 'Empty task-lock tool missing'
 [ ! -e "$empty/.grok" ] || fail 'Tool-agnostic install created .grok'
 [ ! -e "$empty/.codex" ] || fail 'Tool-agnostic install created .codex'

@@ -251,6 +251,22 @@ else {
     }
 }
 
+# 6.3.0 contract markers: subagents per Tech Lead, circuit breakers, compile-skills
+$p63Checks = @(
+    @{ Path = (Join-Path $TemplateRoot "docs/engineering-flow/workflow.md"); Name = "workflow.md"; Markers = @("Não há Implementor nem Tester globais", "ef:budget", "DEPTH_EXCEEDED", "BUDGET_EXCEEDED", "retorno obrigatório ao delegador", "Commit só pelo Implementor-raiz", "compile-skills") },
+    @{ Path = (Join-Path $TemplateRoot "docs/engineering-flow/roles-and-handoffs.md"); Name = "roles-and-handoffs.md"; Markers = @("TL → Implementor → Tester", "TL → Tester", "não existem Implementor nem Tester globais", "retorno obrigatório ao delegador", "DEPTH_EXCEEDED", "BUDGET_EXCEEDED") }
+)
+foreach ($p63 in $p63Checks) {
+    if (-not (Test-Path -LiteralPath $p63.Path -PathType Leaf)) { Add-Error "Missing contract file: $($p63.Path)"; continue }
+    $p63Text = Get-Content -LiteralPath $p63.Path -Raw
+    foreach ($p63Marker in $p63.Markers) {
+        if (-not $p63Text.Contains($p63Marker)) { Add-Error "$($p63.Name) is missing 6.3.0 marker '$p63Marker'." }
+    }
+}
+$compileSkillPath = Join-Path $TemplateRoot ".agents/skills/compile-skills/SKILL.md"
+if (-not (Test-Path -LiteralPath $compileSkillPath -PathType Leaf)) { Add-Error "Missing compile-skills skill: $compileSkillPath" }
+elseif ((Get-Content -LiteralPath $compileSkillPath -Raw) -notmatch '(?m)^description:.*Gate 2') { Add-Error "compile-skills/SKILL.md description must carry the Gate 2 trigger." }
+
 foreach ($c10Rel in @(
     "prompts/12-implementor-harness.md",
     "prompts/13-tester-harness.md",

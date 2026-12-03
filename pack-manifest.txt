@@ -1,4 +1,4 @@
-# Engineering Flow manifest v6.2.0
+# Engineering Flow manifest v6.3.0
 core|AGENTS.md
 core|docs/ai/project-map.md
 core|docs/ai/architecture.md
@@ -22,6 +22,17 @@ core|.agents/skills/bugfix-dotnet/SKILL.md
 core|.agents/skills/check-text-encoding/SKILL.md
 core|.agents/skills/check-text-encoding/scripts/check-mojibake.ps1
 core|.agents/skills/check-text-encoding/scripts/check-mojibake.sh
+core|.agents/skills/compile-skills/SKILL.md
+core|.agents/skills/compile-skills/references/generalization-checklist.md
+core|.agents/skills/compile-skills/references/review-checklist.md
+core|.agents/skills/compile-skills/references/similarity-and-versioning.md
+core|.agents/skills/compile-skills/references/skill-package-format.md
+core|.agents/skills/compile-skills/scripts/compile-skills.ps1
+core|.agents/skills/compile-skills/scripts/compile-skills.sh
+core|.agents/skills/compile-skills/scripts/find-similar-skill.ps1
+core|.agents/skills/compile-skills/scripts/find-similar-skill.sh
+core|.agents/skills/compile-skills/scripts/generalize-skill.ps1
+core|.agents/skills/compile-skills/scripts/generalize-skill.sh
 core|.agents/skills/complete-task/SKILL.md
 core|.agents/skills/create-repo-skill/SKILL.md
 sqlserver|.agents/skills/db-change-sqlserver/SKILL.md

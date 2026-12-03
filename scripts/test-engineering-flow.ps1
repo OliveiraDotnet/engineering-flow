@@ -32,6 +32,8 @@ try {
  & $Installer -RepoPath $empty -Profile core -Confirm:$false
  Assert (Test-Path (Join-Path $empty '.agents/skills/new-project/SKILL.md')) 'Empty repo lacks new-project skill.'
  Assert (Test-Path (Join-Path $empty '.agents/agents/repo-explorer.md')) 'Empty repo lacks repo-explorer specialist agent.'
+ Assert (Test-Path (Join-Path $empty '.agents/skills/compile-skills/SKILL.md')) 'Empty repo lacks compile-skills skill.'
+ Assert (Test-Path (Join-Path $empty '.agents/skills/compile-skills/scripts/find-similar-skill.ps1')) 'Empty repo lacks compile-skills scripts.'
  Assert (-not (Test-Path (Join-Path $empty '.grok'))) 'Tool-agnostic install created .grok.'
  Assert (-not (Test-Path (Join-Path $empty '.codex'))) 'Tool-agnostic install created .codex.'
  Assert (-not (Test-Path (Join-Path $empty '.agents/skills/mobile-app'))) 'Core installed unrelated mobile.'

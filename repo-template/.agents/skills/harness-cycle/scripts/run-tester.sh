@@ -274,6 +274,8 @@ scan_line="- **Secret Scan:** $_EF_SCAN_STATUS"
 [ -n "$findings_summary" ] && scan_line+="; findings: $findings_summary"
 [ -n "$unscanned_summary" ] && scan_line+="; unscanned: $unscanned_summary"
 runner_block+=$'\n'"$scan_line"
+deleg_summary="$(ef_delegation_summary "$REPO_ROOT" 2>/dev/null || true)"
+[ -n "$deleg_summary" ] && runner_block+=$'\n'"$deleg_summary"
 
 ef_update_evidence_block "$evidence_file" "$card_id" "replace" "$runner_block" || exit 2
 

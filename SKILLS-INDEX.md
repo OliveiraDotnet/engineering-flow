@@ -1,4 +1,4 @@
-# Índice de skills — SpecGuard 6.2
+# Índice de skills — SpecGuard 6.3
 
 Gerado por `tools/generate-skills-index.sh` a partir do frontmatter `name`/`description` de `repo-template/.agents/skills/*/SKILL.md`. O implementador lê este índice e carrega apenas a skill escolhida.
 
@@ -11,6 +11,7 @@ Gerado por `tools/generate-skills-index.sh` a partir do frontmatter `name`/`desc
 | bugfix | Diagnose and fix a reported bug with a bounded approved plan and criterion-linked evidence in the existing stack. | ver SKILL.md |
 | bugfix-dotnet | Correct a .NET bug with evidence, a minimal safe change, regression or characterization coverage, and focused validation. Use for modern or legacy .NET bugfixes. | ver SKILL.md |
 | check-text-encoding | Detect invalid UTF-8 and likely mojibake in changed or repository text files. Use after editing source, documentation, prompts, rules, or skills, or when text appears corrupted. | ver SKILL.md |
+| compile-skills | Use depois do Gate 2 aprovado e antes do `session-state close`, para transformar um ciclo validado em Skill versionada em staging, com revisão humana obrigatória. Não use para skill manual: use `create-repo-skill`. | ver SKILL.md |
 | complete-task | Review task completion and report implemented, verified, failed and pending acceptance criteria with actual artifacts. | ver SKILL.md |
 | create-repo-skill | Create or refine a repository-specific skill for a confirmed recurring procedure; avoid skills for one-off tasks. | ver SKILL.md |
 | db-change-sqlserver | Plan a SQL Server schema or data change with compatibility, rollback, and .NET consumer impact, then write scripts only after the user approves that plan. Use for requested database changes. Do not use for read-only understanding; use sqlserver-structure-review instead. | ver SKILL.md |

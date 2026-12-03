@@ -725,3 +725,104 @@ function ef_check_agy_effort([string[]]$ArgsArray) {
     }
     return 0
 }
+
+# ---- Circuit breakers (SpecGuard 6.3.0): DEPTH_EXCEEDED (15) / BUDGET_EXCEEDED (16) ----
+# ef_breaker_check: returns 0, 15 or 16. On breach writes test-status.json (passed=false, reason=<status>).
+function ef_breaker_check([string]$RepoRoot, [string]$CardId) {
+    $runtime = Join-Path $RepoRoot '.agent-pack/.runtime'
+    $stateFile = Join-Path $runtime 'session-state.json'
+    if (-not (Test-Path -LiteralPath $stateFile -PathType Leaf)) { return 0 }
+    $st = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json
+    $names = $st.PSObject.Properties.Name
+    $maxDepth = if ($names -contains 'maxDepth') { [int]$st.maxDepth } else { 3 }
+    $budget = if (($names -contains 'tokenBudget') -and $null -ne $st.tokenBudget) { [long]$st.tokenBudget } else { $null }
+    $spec = Join-Path $runtime 'TASK_SPEC.md'
+    if (Test-Path -LiteralPath $spec -PathType Leaf) {
+        $text = [IO.File]::ReadAllText($spec)
+        $b = $text.IndexOf('<!-- ef:budget:begin -->'); $e = $text.IndexOf('<!-- ef:budget:end -->')
+        if ($b -ge 0 -and $e -gt $b) {
+            foreach ($line in ($text.Substring($b, $e - $b) -split "`r?`n")) {
+                if ($line.Contains(':') -and -not $line.TrimStart().StartsWith('<!--')) {
+                    $kv = $line.Split(':', 2); $num = 0L
+                    if ($kv[0].Trim() -eq 'max_depth' -and [long]::TryParse($kv[1].Trim(), [ref]$num)) { $maxDepth = [int]$num }
+                    elseif ($kv[0].Trim() -eq 'max_tokens_per_cycle' -and [long]::TryParse($kv[1].Trim(), [ref]$num)) { $budget = $num }
+                }
+            }
+        }
+    }
+    $depth = if ($names -contains 'depth') { [int]$st.depth } else { 0 }
+    if ($names -contains 'delegations') { foreach ($d in @($st.delegations)) { if ([int]$d.depth -gt $depth) { $depth = [int]$d.depth } } }
+    $used = if ($names -contains 'tokensUsed') { [long]$st.tokensUsed } else { 0L }
+    $status = if ($names -contains 'status') { [string]$st.status } else { 'ACTIVE' }
+    $breach = $null; $code = 0
+    if ($depth -gt $maxDepth -or $status -eq 'DEPTH_EXCEEDED') { $breach = 'DEPTH_EXCEEDED'; $code = 15 }
+    elseif (($null -ne $budget -and $used -gt $budget) -or $status -eq 'BUDGET_EXCEEDED') { $breach = 'BUDGET_EXCEEDED'; $code = 16 }
+    if ($breach) {
+        $shown = if ($null -eq $budget) { 'UNMETERED' } else { [string]$budget }
+        $ts = [ordered]@{ cardId = $CardId; passed = $false; reason = $breach; detail = "depth=$depth/$maxDepth tokens=$used/$shown" }
+        [IO.File]::WriteAllText((Join-Path $runtime 'test-status.json'), (($ts | ConvertTo-Json) + "`n"), [Text.UTF8Encoding]::new($false))
+        [Console]::Error.WriteLine("[$breach] Disjuntor acionado (exit $code). Ciclo parado e devolvido ao Tech Lead; nenhuma tentativa consumida.")
+        return $code
+    }
+    return 0
+}
+
+# ef_record_spend: records token numbers only. Needs $env:EF_DELEGATION_ID. Returns 16 on budget breach.
+function ef_record_spend([string]$RepoRoot, [string]$LogFile) {
+    $delegation = $env:EF_DELEGATION_ID
+    if (-not $delegation) { return 0 }
+    if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot '.agent-pack/.runtime/session-state.json') -PathType Leaf)) { return 0 }
+    $tool = Join-Path $RepoRoot '.agents/tools/session-state.ps1'
+    if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) { $tool = Join-Path $PSScriptRoot '../../../tools/session-state.ps1' }
+    if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) { return 0 }
+    $tin = 0L; $tout = 0L; $found = $false
+    if ($LogFile -and (Test-Path -LiteralPath $LogFile -PathType Leaf)) {
+        foreach ($line in [IO.File]::ReadLines($LogFile)) {
+            $l = $line.Trim()
+            if (-not $l.StartsWith('{')) { continue }
+            try { $obj = $l | ConvertFrom-Json -Depth 20 } catch { continue }
+            $stack = [System.Collections.Generic.Stack[object]]::new(); $stack.Push($obj)
+            while ($stack.Count -gt 0) {
+                $cur = $stack.Pop()
+                if ($cur -is [System.Management.Automation.PSCustomObject]) {
+                    $u = $cur.PSObject.Properties['usage']
+                    if ($u -and $u.Value -is [System.Management.Automation.PSCustomObject] -and ($u.Value.PSObject.Properties['input_tokens'] -or $u.Value.PSObject.Properties['output_tokens'])) {
+                        if ($u.Value.PSObject.Properties['input_tokens']) { $tin += [long]$u.Value.input_tokens }
+                        if ($u.Value.PSObject.Properties['output_tokens']) { $tout += [long]$u.Value.output_tokens }
+                        $found = $true
+                    }
+                    else { foreach ($p in $cur.PSObject.Properties) { $stack.Push($p.Value) } }
+                }
+                elseif ($cur -is [System.Collections.IEnumerable] -and $cur -isnot [string]) { foreach ($i in $cur) { $stack.Push($i) } }
+            }
+        }
+        if (-not $found) { $tout = [long]((Get-Item -LiteralPath $LogFile).Length / 4) }
+    }
+    $src = if ($found) { 'reported' } else { 'estimated' }
+    & $tool spend -Repo $RepoRoot -Delegation $delegation -TokensIn $tin -TokensOut $tout -Source $src | Out-Null
+    return $LASTEXITCODE
+}
+
+# ef_delegation_summary: "Delegações e Orçamento" lines (numbers only, never prompts or raw output).
+function ef_delegation_summary([string]$RepoRoot) {
+    $stateFile = Join-Path $RepoRoot '.agent-pack/.runtime/session-state.json'
+    if (-not (Test-Path -LiteralPath $stateFile -PathType Leaf)) { return @() }
+    $st = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json
+    $names = $st.PSObject.Properties.Name
+    $dl = if ($names -contains 'delegations') { @($st.delegations) } else { @() }
+    $budget = if (($names -contains 'tokenBudget') -and $null -ne $st.tokenBudget) { [string]$st.tokenBudget } else { 'UNMETERED' }
+    $depth = if ($names -contains 'depth') { [int]$st.depth } else { 0 }
+    foreach ($d in $dl) { if ([int]$d.depth -gt $depth) { $depth = [int]$d.depth } }
+    $maxD = if ($names -contains 'maxDepth') { $st.maxDepth } else { 3 }
+    $used = if ($names -contains 'tokensUsed') { $st.tokensUsed } else { 0 }
+    $tsrc = if ($names -contains 'tokenSource') { $st.tokenSource } else { 'declared' }
+    $stat = if ($names -contains 'status') { $st.status } else { 'ACTIVE' }
+    $out = [System.Collections.Generic.List[string]]::new()
+    $out.Add('- **Delegações e Orçamento:**')
+    $out.Add("  - Profundidade: $depth/$maxD | Tokens: $used/$budget ($tsrc) | Status: $stat")
+    foreach ($d in $dl) {
+        $srcLabel = if ($d.source) { $d.source } else { 'n/a' }
+        $out.Add("  - $($d.id) <- $($d.parent) | $($d.role) | depth=$($d.depth) | in=$($d.tokensIn) out=$($d.tokensOut) | $srcLabel | $($d.status)")
+    }
+    return @($out.ToArray())
+}

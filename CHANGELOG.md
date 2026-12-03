@@ -1,5 +1,18 @@
 # SpecGuard 6 (Engineering Flow) changelog
 
+## 6.3.0 — 2026-12-02 (Skill `compile-skills`, Subagentes por Tech Lead e Disjuntores)
+
+- **Nova skill `compile-skills` (`repo-template/.agents/skills/compile-skills/`):** depois do Gate 2 e antes de `session-state close`, gera uma Skill versionada em staging (`.agent-pack/skills-staging/<card>/`) a partir do ciclo validado.
+  - Passos: elegibilidade (`NOT_ELIGIBLE`, exit 3), coleta, generalização (`GENERALIZATION_BLOCKED`, exit 4; relatórios só com contagens), pacote, similaridade/versão/diff (`NAME_COLLISION` 5, `NEEDS_HUMAN_CHOICE` 6), revisão humana e `promote` (`BLOCKED_BY_DECISION` 7, `STAGING_CHANGED` 8; sem commit).
+  - Scripts `compile-skills`, `generalize-skill`, `find-similar-skill` (`.sh` e `.ps1`) e 4 referências. Repositório de Skills separado (`EF_SKILLS_REPO` ou `- Repositório de Skills:` no `AGENTS.md`); o pack não o cria.
+  - `tools/generate-skills-index.{sh,ps1}` ganha `--skills-root`/`--output` (padrão inalterado).
+- **Subagentes por Tech Lead:** `workflow.md`, `roles-and-handoffs.md`, `agent-work-order`, `delegate-to-harness`, `harness-cycle` e os prompts 12/13 declaram que não existem Implementor/Tester globais; hierarquia TL → Implementor → Tester (e TL → Tester), recursão com retorno obrigatório ao delegador, commit só pelo Implementor-raiz e push só pelo TL. A autorização de delegação vem do Gate 1 (`ef:budget`).
+- **Disjuntores:** bloco `ef:budget` no `TASK_SPEC.md` (`max_depth` 1–5, padrão 3; `max_tokens_per_cycle`; `max_children_per_node`). `DEPTH_EXCEEDED` = exit **15** e `BUDGET_EXCEEDED` = exit **16** em `session-state`, `verify-envelope` e `supervise-harness` (`reason` em `test-status.json`; sem consumir tentativa). Sem o bloco: profundidade 3 imposta e tokens `UNMETERED` (aviso).
+- **`session-state.{sh,ps1}`:** novos subcomandos `delegate` e `spend`; novos campos `depth`, `maxDepth`, `maxChildren`, `tokenBudget`, `tokensUsed`, `tokenSource`, `status`, `delegations[]`; registro dos gates (`update --gate gate1|gate2 --approved-by`) em `gates`; `close` grava `max_depth_reached`, `tokens_total` e `breaker` em `metrics.jsonl`. Estado 6.2.0 continua legível.
+- **`run-tester` e `EVIDENCIA.md`:** nova seção "Delegações e Orçamento" no bloco gerenciado (só números).
+- **Testes:** novos `scripts/test-circuit-breakers.{sh,ps1}` e `scripts/test-compile-skills.{sh,ps1}` com fixtures sintéticas; estendidos `test-validate-pack`, `test-harness-cycle`, `test-engineering-flow` e `validate-pack` (marcadores 6.3.0). Corrigidas as 2 falhas antigas: `test-install-agent-pack.sh` e `test-compat-catalogs.sh` deixam de usar `--integration grok`; marcador de `.gitignore` atualizado para `# SpecGuard:`.
+- **Não muda:** limite de 3 tentativas, orçamento por fase, Gate 1/Gate 2 humanos, commit só pelo Implementor e push só pelo TL, `AGENTS.md` como único arquivo versionado no alvo.
+
 ## 6.2.0 — 2026-11-23 (Espelhamento Multi-Harness `-Harness`/`-SkillsDir` e Faxina de Versões Antigas)
 
 - **Espelhamento de skills para o diretório nativo de cada harness (`-Harness` / `-SkillsDir`):**

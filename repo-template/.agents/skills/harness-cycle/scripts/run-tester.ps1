@@ -293,6 +293,7 @@ $scanLine = "- **Secret Scan:** $($script:EfScanStatus)"
 if ($findingsSummary) { $scanLine += "; findings: $findingsSummary" }
 if ($unscannedSummary) { $scanLine += "; unscanned: $unscannedSummary" }
 $blockLines.Add($scanLine)
+foreach ($delegLine in @(ef_delegation_summary -RepoRoot $RepoRoot)) { $blockLines.Add($delegLine) }
 
 $evRc = ef_update_evidence_block -EvidenceFile $EvidenceFile -CardId $CardId -Mode 'replace' -Body ($blockLines -join "`n")
 if ($evRc -ne 0) { exit $evRc }
