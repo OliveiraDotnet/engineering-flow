@@ -1,4 +1,4 @@
-# Engineering Flow manifest v6.3.0
+# Engineering Flow manifest v6.3.1
 core|AGENTS.md
 core|docs/ai/project-map.md
 core|docs/ai/architecture.md
