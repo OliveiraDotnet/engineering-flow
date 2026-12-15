@@ -40,7 +40,8 @@ function WriteSpec([string]$r, [string]$budget = '') {
     [IO.File]::WriteAllText((Join-Path $r '.agent-pack/.runtime/TASK_SPEC.md'), $t)
 }
 function WriteStatus([string]$r, [string]$card) {
-    [IO.File]::WriteAllText((Join-Path $r '.agent-pack/.runtime/test-status.json'), "{`"cardId`":`"$card`",`"passed`":true,`"secretScan`":{`"status`":`"clean`"}}`n")
+    $x = RunPs (Join-Path $Tools '../skills/harness-cycle/scripts/run-tester.ps1') @('-Repo', $r, '-CardId', $card, '-TestCommand', 'exit 0')
+    if ($x.Rc) { Fail "tester failed: $($x.Out)" }
 }
 function State([string]$r) { Get-Content -Raw -LiteralPath (Join-Path $r '.agent-pack/.runtime/session-state.json') | ConvertFrom-Json }
 function Eq($a, $b, [string]$m) { if ("$a" -ne "$b") { Fail "$m (got '$a', want '$b')" } }

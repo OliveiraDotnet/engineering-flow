@@ -55,6 +55,10 @@ ef_load_secrets "$REPO_ROOT" "$HARNESS_LOG_DIR" || exit $?
 
 if [ "$phase" = "validate" ]; then
   ef_validate_evidence_markers "$evidence_file" || exit 2
+else
+  # Only the latest confirmed attempt may be cited by validate.
+  r0_red_file="$EVIDENCE_DIR/r0-red.log"
+  rm -f -- "$r0_red_file" || exit 2
 fi
 
 parsed_hargs=()
@@ -161,6 +165,8 @@ if [ -n "$harness" ] || [ -n "$harness_cmd" ]; then
   fi
 fi
 
+snapshot=""
+if [ "$phase" = validate ]; then snapshot="$(ef_snapshot "$REPO_ROOT")" || exit 2; fi
 timestamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 echo "==> [TESTER] Validando Card $card_id (Tipo: $demand_type, Fase: $phase)..."
 
@@ -184,10 +190,10 @@ if [ -n "$masked_output" ] && [ "${masked_output: -1}" != $'\n' ]; then
 fi
 
 if [ "$phase" = "r0-red" ]; then
-  r0_red_file="$EVIDENCE_DIR/r0-red.log"
+  r0_attempt="$EVIDENCE_DIR/r0-attempt.log"
   r0_tmp="$EVIDENCE_DIR/.r0-red.tmp.$$"
-  printf '%s' "$masked_output" > "$r0_tmp"
-  mv -f -- "$r0_tmp" "$r0_red_file"
+  printf '%s' "$masked_output" > "$r0_tmp" || exit 2
+  mv -f -- "$r0_tmp" "$r0_attempt" || exit 2
 
   ef_scan "$REPO_ROOT" "$card_id" "$HARNESS_LOG_DIR"
   scan_rc=$?
@@ -200,11 +206,12 @@ if [ "$phase" = "r0-red" ]; then
     exit 6
   fi
 
-  if [ "$test_exit_code" -ne 0 ]; then
+  if [ "$test_exit_code" -eq 1 ] && grep -Fxq -e "R0-FAIL: $card_id" -e "R0-FAIL: $card_id"$'\r' "$r0_attempt"; then
+    mv -f -- "$r0_attempt" "$r0_red_file" || exit 2
     echo "==> [TESTER] R0-RED confirmado (teste falhou antes da correcao com exit $test_exit_code)."
     exit 0
   else
-    echo "==> [TESTER] ERRO R0-RED: o teste de regressao passou antes da correcao (exit 0). O R0 deve falhar antes do fix." >&2
+    echo "==> [TESTER] R0-RED inconclusivo (exit $test_exit_code). Esperado exit 1 e linha 'R0-FAIL: $card_id' da assercao de regressao." >&2
     exit 2
   fi
 fi
@@ -228,6 +235,9 @@ if [ "$scan_rc" -eq 6 ]; then
   reason="SECRET_IN_LOG"
   status_label="BLOQUEADO (SECRET_IN_LOG)"
   final_exit=6
+elif [ "$test_exit_code" -eq 0 ] && [ "$snapshot" != "$(ef_snapshot "$REPO_ROOT")" ]; then
+  reason="WORKTREE_CHANGED"
+  status_label="WORKTREE_CHANGED"
 elif [ "$test_exit_code" -eq 0 ]; then
   passed=true
   status_label="APROVADO (GREEN)"
@@ -288,6 +298,7 @@ ef_write_test_status "$RUNTIME_DIR/test-status.json" tester \
   evidencePath ".agent-pack/evidencias/$card_id/EVIDENCIA.md" \
   timestamp "$timestamp" \
   reason "$reason" \
+  snapshot "$snapshot" \
   scanStatus "$_EF_SCAN_STATUS"
 
 if [ "$final_exit" -eq 6 ]; then

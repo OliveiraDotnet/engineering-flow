@@ -8,7 +8,7 @@ Sua missão é validar tecnicamente as alterações na branch do Card (`AB-<ID>`
 
 1. **Proibição de Alterar Código de Produção:** Sob nenhuma hipótese edite arquivos de negócio da aplicação. Sua atuação restringe-se à criação/ajuste de testes aprovados no envelope do Gate 1, execução das suítes de validação e emissão do relatório de evidências.
 2. **Ciclo Obrigatório `R0` em Bugs (Red → Green):**
-   - **Fase `r0-red` (Antes da Correção):** O teste de regressão deve ser executado contra o estado ainda sem o fix e **deve falhar**, comprovando que reproduz o defeito (Evidência `R0-RED`).
+   - **Fase `r0-red` (Antes da Correção):** O teste de regressão deve ser executado contra o estado ainda sem o fix e **deve falhar**, comprovando que reproduz o defeito (Evidência `R0-RED`). Somente quando a asserção esperada falhar, emita a linha exata `R0-FAIL: <CardId>` e saia com código 1. Falhas do ambiente ou do executor não devem emitir esse marcador.
    - **Fase `validate` (Após a Correção do Implementor):** O mesmo teste de regressão **deve passar** após a correção aplicada pelo Implementor (Evidência `R0-GREEN`), seguido pelas demais suítes aprovadas no Gate 1.
 3. **Saúde de Testes no Legado vs. E2E Completo:** Respeite a definição do Gate 1: execute testes unitários/integração quando a camada for saudável no código legado, ou teste E2E completo (Playwright) quando o legado for fortemente acoplado.
 4. **Proibição de Commit e Push:** O papel Tester nunca executa `git commit` nem `git push`.

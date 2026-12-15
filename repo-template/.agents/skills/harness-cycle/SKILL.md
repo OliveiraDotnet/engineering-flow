@@ -27,6 +27,10 @@ SpecGuard 6 (Engineering Flow) is role-based and 100% tool-agnostic. A single st
 
 ## Headless Scripts (Bash and PowerShell)
 
+Validation binds `test-status.json` to the card, clean scan, base commit and Git tree of non-ignored files outside `.agent-pack/`. Keep generated output ignored. A change during validation yields `WORKTREE_CHANGED`. Rerun validation after any change, including new files and deletions. An explicit waiver is never a passing test.
+
+For `r0-red`, the approved test must exit 1 and emit an exact line `R0-FAIL: <CardId>` (e.g. `R0-FAIL: AB-1042`) **only when the specific regression assertion fails**. Update existing red commands to emit that line inside the assertion failure branch, or use an adapter that checks the named test and expected failure in a fresh runner report. Never emit it for any generic nonzero exit. The runner checks the masked output and trusts the test to identify the assertion. Missing commands, setup failures, no tests and green runs must not emit it. Unconfirmed attempts stop supervision with exit 2 and retain `r0-attempt.log` for diagnosis. Only a confirmed, scanned failure produces `r0-red.log`. Keep the same assertion in validation after the fix.
+
 All scripts are tool-agnostic and support `--harness <agy|claude|grok>` (with optional `--harness-args "<flags>"`, or env `EF_HARNESS` / `EF_HARNESS_ARGS`), legacy `--harness-cmd` / `-HarnessCommand` (or `EF_IMPLEMENTOR_CMD` / `EF_TESTER_CMD`), and `--test-cmd` / `-TestCommand` (or `EF_TEST_CMD`):
 
 ```bash

@@ -8,7 +8,7 @@ O fluxo é definido por papéis em hierarquia clara: **aprovador humano → plan
 
 | Demanda | Skill | Resultado esperado |
 |---|---|---|
-| Sistema desconhecido/existente/misto | bootstrap-repo | Mapa confirmado, convenções de branch/SQL e regras concisas em `AGENTS.md` (único arquivo versionado) sem produção alterada |
+| Sistema desconhecido/existente/misto | bootstrap-repo | Mapa confirmado, convenções de branch/SQL e regras concisas em `AGENTS.md` conforme o modo de versionamento escolhido sem produção alterada |
 | Repo vazio/projeto novo | new-project | Requisitos, arquitetura e testes propostos antes do scaffolding aprovado |
 | Defeito | bugfix | Card `AB-<ID>`, branch `fix/AB-<ID>-<slug>`, avaliação de saúde de testes no legado, plano mínimo, fix e `R0` (`R0-RED` antes, `R0-GREEN` depois) |
 | Funcionalidade | feature-slice | Card `AB-<ID>`, branch `feat/AB-<ID>-<slug>`, fatia por critérios e contratos da stack existente |

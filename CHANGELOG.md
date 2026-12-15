@@ -1,5 +1,14 @@
 # SpecGuard 6 (Engineering Flow) changelog
 
+## 6.3.2 — 2026-12-14 (Validação de evidências e escopo Git)
+
+- **Versionamento** — Instalação e atualização perguntam se o pack deve ser versionado ou permanecer local. Os scripts respeitam projetos que já versionam o pack e aceitam `-PackMode`, `--pack-mode` ou `EF_PACK_MODE` para automação.
+- **Evidência desatualizada** — A validação fica vinculada ao conteúdo testado. Se ele mudar antes da entrega, execute novamente o Tester.
+- **Evidência incompleta** — O Gate 2 exige identificação do card e confirmação de varredura limpa para aceitar um teste aprovado. Relatórios anteriores à 6.3.2 precisam ser gerados novamente.
+- **Regressão** — Um comando inexistente não comprova a reprodução de um bug em `R0-RED`. O Tester precisa identificar a falha esperada.
+- **Renomeações** — A origem e o destino precisam constar em `ef:paths`.
+- **Primeiro commit** — PowerShell e Bash verificam a branch ativa mesmo em repositórios sem histórico, mantendo a proteção da branch principal.
+
 ## 6.3.1 — 2026-12-03 (Registro de aprendizado com filtro de evidência)
 
 - **Filtro mínimo de desperdício na memória do repositório:** uma lição só é gravada em `docs/ai/` ou no `ai-memory` quando o ciclo **fecha com prova** (abertura com evidência **e** correção com revalidação independente). Sem prova de fechamento — tentativas abertas, falhas sem correção validada, palpites, observações temporárias — nada é gravado.

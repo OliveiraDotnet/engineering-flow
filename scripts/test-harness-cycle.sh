@@ -62,7 +62,7 @@ bash "$SUPERVISOR" \
   --demand-type "Bug" \
   --implementor-cmd "printf '1\n' > value.txt" \
   --test-cmd "grep -Fxq '1' value.txt" \
-  --r0-red-cmd "grep -Fxq '1' value.txt" \
+  --r0-red-cmd "grep -Fxq '1' value.txt || { rc=\$?; [ \$rc = 1 ] && echo 'R0-FAIL: AB-500'; exit \$rc; }" \
   --max-retries 3 >/dev/null
 
 [ -f "$REPO1/.agent-pack/.runtime/test-status.json" ] || fail "B0: test-status.json was not generated"
@@ -125,7 +125,7 @@ fake_gh="gh""p_""xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
   export OSGT_API_KEY="$fake1"
   rc=0
   bash "$TESTER" --repo "$REPO_S1" --card-id "AB-510" --demand-type "Bug" --phase r0-red \
-    --test-cmd "echo password=$fake1; echo Authorization: Bearer $fake2; echo token=$fake_gh; exit 1" >/dev/null || rc=$?
+    --test-cmd "echo password=$fake1; echo Authorization: Bearer $fake2; echo token=$fake_gh; echo 'R0-FAIL: AB-510'; exit 1" >/dev/null || rc=$?
   [ "$rc" -eq 0 ] || fail "S1-a: r0-red failed unexpectedly (rc=$rc)"
 
   bash "$TESTER" --repo "$REPO_S1" --card-id "AB-510" --demand-type "Bug" --phase validate \
@@ -228,11 +228,11 @@ git -C "$REPO_S3" add a.txt b.txt c.txt
 git -C "$REPO_S3" commit -q -m "add abc"
 git -C "$REPO_S3" checkout -q -b "feat/AB-530-s3"
 
-bash "$TESTER" --repo "$REPO_S3" --card-id "AB-530" --demand-type "Feature" --phase validate --test-cmd "echo pass" >/dev/null
-
 # S3-a: a.txt (listed) and b.txt (unlisted) both modified; --paths a.txt
 printf 'a1\n' > "$REPO_S3/a.txt"
 printf 'b1\n' > "$REPO_S3/b.txt"
+bash "$TESTER" --repo "$REPO_S3" --card-id "AB-530" --demand-type "Feature" --phase validate --test-cmd "echo pass" >/dev/null
+
 out_s3a="$(bash "$IMPLEMENTOR" --repo "$REPO_S3" --card-id "AB-530" --commit-gate2 --paths "a.txt" --commit-message "feat(AB-530): commit a only")"
 committed_files="$(git -C "$REPO_S3" show --name-only --pretty="" HEAD)"
 [ "$committed_files" = "a.txt" ] || fail "S3-a: Expected only a.txt committed, got: $committed_files"
@@ -263,6 +263,8 @@ cat > "$REPO_S3/.agent-pack/.runtime/TASK_SPEC.md" <<'EOF'
 - `c.txt`
 <!-- ef:paths:end -->
 EOF
+bash "$TESTER" --repo "$REPO_S3" --card-id "AB-530" --demand-type "Feature" --phase validate --test-cmd "echo pass" >/dev/null
+
 bash "$IMPLEMENTOR" --repo "$REPO_S3" --card-id "AB-530" --commit-gate2 --commit-message "feat(AB-530): commit c from spec" >/dev/null
 [ "$(git -C "$REPO_S3" show --name-only --pretty="" HEAD)" = "c.txt" ] || fail "S3-d: Expected c.txt from TASK_SPEC"
 rm -f -- "$REPO_S3/.agent-pack/.runtime/TASK_SPEC.md"

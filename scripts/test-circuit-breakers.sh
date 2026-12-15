@@ -35,7 +35,7 @@ write_spec() { # write_spec <repo> [budget block text]
     [ -z "${2:-}" ] || printf '\n<!-- ef:budget:begin -->\n%s\n<!-- ef:budget:end -->\n' "$2"
   } > "$1/.agent-pack/.runtime/TASK_SPEC.md"
 }
-write_status() { printf '{"cardId":"%s","passed":true,"secretScan":{"status":"clean"}}\n' "$2" > "$1/.agent-pack/.runtime/test-status.json"; }
+write_status() { bash "$TOOLS/../skills/harness-cycle/scripts/run-tester.sh" --repo "$1" --card-id "$2" --test-cmd true >/dev/null; }
 json() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))" "$1" "$2"; }
 
 # D-01: delegate creates nodes with the right depth (TL=0, Impl=1, Tester=2)

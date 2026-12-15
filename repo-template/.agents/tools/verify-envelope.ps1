@@ -69,8 +69,11 @@ function Get-ProtectedBranches([string]$RepoPath) {
 }
 
 # 1. Protected branch check (main, master, EF_PROTECTED_BRANCHES, and AGENTS.md declared protected/production branches)
-$Branch = (& git -C $RepoRoot rev-parse --abbrev-ref HEAD 2>$null)
-if ($LASTEXITCODE -ne 0 -or -not $Branch) { $Branch = 'HEAD' } else { $Branch = $Branch.Trim() }
+$branchRef = & git -C $RepoRoot symbolic-ref -q HEAD 2>$null
+if ($LASTEXITCODE -ne 0 -or $branchRef -cnotmatch '^refs/heads/(.+)$') {
+    Fail-Envelope 10 "Detached HEAD or unknown local branch."
+}
+$Branch = $Matches[1]
 $ProtectedBranches = Get-ProtectedBranches $RepoRoot
 if ($ProtectedBranches.Contains($Branch)) {
     Fail-Envelope 10 "Current branch '$Branch' is protected. Work must happen on a card branch (feat/... or fix/...)."
@@ -78,7 +81,7 @@ if ($ProtectedBranches.Contains($Branch)) {
 
 # 2. Operational file staging leak check (99.9% decoupling: ONLY AGENTS.md may be versioned from SpecGuard)
 $OperationalRegex = '^(?:\.agent-pack/|\.agents/|\.grok/|\.claude/skills/|\.claude/agents/|\.cursor/skills/|\.github/skills/|\.dsh/skills/|docs/engineering-flow/|docs/ai/|prompts/|Planejamento/|planejamento/|\.engineering-flow-evidence/|\.ai-memory\.toml$)|\.agent-pack\.new$|\.agent-pack\.backup-'
-$StagedFiles = @(& git -C $RepoRoot diff --cached --name-only 2>$null | Where-Object { $_ -and $_.Trim() } | ForEach-Object { Normalize-RelPath $_ })
+$StagedFiles = @(& git -C $RepoRoot -c core.quotePath=false diff --cached --no-renames --name-only 2>$null | Where-Object { $_ -and $_.Trim() } | ForEach-Object { Normalize-RelPath $_ })
 $LeakedOperational = @($StagedFiles | Where-Object { $_ -match $OperationalRegex })
 if ($LeakedOperational.Count -gt 0) {
     Fail-Envelope 12 ("Operational SpecGuard files staged in Git (must stay gitignored): " + ($LeakedOperational -join ', '))
@@ -110,13 +113,14 @@ if ($allowedPaths.Count -eq 0) {
     Fail-Envelope 11 "No files declared inside <!-- ef:paths:begin --> ... <!-- ef:paths:end --> in '$TaskSpecPath'."
 }
 
-$statusLines = @(& git -C $RepoRoot status --porcelain --untracked-files=all 2>$null | Where-Object { $_ -and $_.Length -ge 4 })
+# Report renames as deletion + addition so each path needs authorization.
+$status = @(& git -C $RepoRoot status --porcelain -z --no-renames --untracked-files=all 2>$null)
+if ($LASTEXITCODE -ne 0 -or $status.Count -gt 1) {
+    Fail-Envelope 11 'Cannot read Git status or represent multiline paths in ef:paths.'
+}
 $changedFiles = New-Object System.Collections.Generic.List[string]
-foreach ($sl in $statusLines) {
-    $rawPath = $sl.Substring(3).Trim()
-    if ($rawPath -match ' -> ') { $rawPath = ($rawPath -split ' -> ')[-1].Trim() }
-    $norm = Normalize-RelPath $rawPath
-    if ($norm -and -not $changedFiles.Contains($norm)) { $changedFiles.Add($norm) }
+foreach ($entry in ($status -split "`0")) {
+    if ($entry) { $changedFiles.Add($entry.Substring(3)) }
 }
 
 $outOfEnvelope = @($changedFiles | Where-Object { -not $allowedPaths.Contains($_) })
@@ -180,34 +184,10 @@ if (-not $SkipEvidenceCheck) {
     if (-not (Test-Path -LiteralPath $TestStatusPath -PathType Leaf)) {
         Fail-Envelope 14 "test-status.json not found at '$TestStatusPath'. Run Tester validation before Gate 2."
     }
-    $ts = [IO.File]::ReadAllText($TestStatusPath) | ConvertFrom-Json
-    $reasonProp = $ts.PSObject.Properties['reason']
-    $reasonVal = if ($reasonProp -and $null -ne $reasonProp.Value) { [string]$reasonProp.Value } else { '' }
-    $secretProp = $ts.PSObject.Properties['secretScan']
-    $secretStatus = if ($secretProp -and $null -ne $secretProp.Value -and $secretProp.Value.PSObject.Properties['status']) { [string]$secretProp.Value.status } else { '' }
-
-    if ($reasonVal -eq 'SECRET_IN_LOG' -or ($secretStatus -and $secretStatus -ne 'clean')) {
-        Fail-Envelope 13 "Secret scan is not clean (reason='$reasonVal', secretScan.status='$secretStatus'). Gate 2 is blocked."
-    }
-
-    if (Test-Path -LiteralPath $SessionStatePath -PathType Leaf) {
-        $ss = [IO.File]::ReadAllText($SessionStatePath) | ConvertFrom-Json
-        $ssCard = if ($ss.PSObject.Properties['card'] -and $null -ne $ss.card) { ([string]$ss.card).Trim() } else { '' }
-        $tsCard = if ($ts.PSObject.Properties['cardId'] -and $null -ne $ts.cardId) { ([string]$ts.cardId).Trim() } else { '' }
-        if ($ssCard -and $tsCard -and $ssCard -ne $tsCard) {
-            Fail-Envelope 14 "Stale test-status.json belongs to card '$tsCard', expected active session card '$ssCard'. Run Tester for '$ssCard' before Gate 2."
-        }
-    }
-
-    $passedProp = $ts.PSObject.Properties['passed']
-    $isPassed = ($passedProp -and $passedProp.Value -eq $true)
-    $allowProp = $ts.PSObject.Properties['allowUnvalidated']
-    $allowReasonProp = $ts.PSObject.Properties['allowUnvalidatedReason']
-    $isAllowedUnvalidated = ($allowProp -and $allowProp.Value -eq $true -and $allowReasonProp -and -not [string]::IsNullOrWhiteSpace([string]$allowReasonProp.Value))
-
-    if (-not $isPassed -and -not $isAllowedUnvalidated) {
-        Fail-Envelope 14 "Validation has not passed in test-status.json (passed=$($passedProp.Value), reason='$reasonVal')."
-    }
+    . (Join-Path $PSScriptRoot '../skills/harness-cycle/scripts/ef-secrets.ps1')
+    $rc = Test-EfEvidence $RepoRoot $TestStatusPath
+    if ($rc -eq 13) { Fail-Envelope 13 'Missing or unclean secret scan.' }
+    if ($rc) { Fail-Envelope 14 'Incomplete, failed or stale evidence. Rerun Tester for the active card.' }
 }
 
 Write-Output "ENVELOPE_OK: branch=$Branch | files_changed=$($changedFiles.Count)/$($allowedPaths.Count) | operational_leaks=0 | evidence=$(if ($SkipEvidenceCheck) { 'skipped' } else { 'verified' }) | $breakerSummary"
