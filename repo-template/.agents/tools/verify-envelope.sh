@@ -77,7 +77,9 @@ if [ -f "$REPO_ROOT/AGENTS.md" ]; then
   done < "$REPO_ROOT/AGENTS.md"
 fi
 
-branch="$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo HEAD)"
+branch_ref="$(git -C "$REPO_ROOT" symbolic-ref -q HEAD 2>/dev/null)" || fail_envelope 10 "Detached HEAD or unknown local branch."
+[[ "$branch_ref" == refs/heads/?* ]] || fail_envelope 10 "Unknown local branch."
+branch="${branch_ref#refs/heads/}"
 for pb in "${protected_branches[@]}"; do
   if [ "$branch" = "$pb" ]; then
     fail_envelope 10 "Current branch '$branch' is protected. Work must happen on a card branch (feat/... or fix/...)."
@@ -85,7 +87,7 @@ for pb in "${protected_branches[@]}"; do
 done
 
 op_regex='^(\.agent-pack/|\.agents/|\.grok/|\.claude/skills/|\.claude/agents/|\.cursor/skills/|\.github/skills/|\.dsh/skills/|docs/engineering-flow/|docs/ai/|prompts/|Planejamento/|planejamento/|\.engineering-flow-evidence/|\.ai-memory\.toml$)|\.agent-pack\.new$|\.agent-pack\.backup-'
-leaked="$(git -C "$REPO_ROOT" diff --cached --name-only 2>/dev/null | grep -E "$op_regex" || true)"
+leaked="$(git -C "$REPO_ROOT" -c core.quotePath=false diff --cached --no-renames --name-only 2>/dev/null | grep -E "$op_regex" || true)"
 if [ -n "$leaked" ]; then
   fail_envelope 12 "Operational SpecGuard files staged in Git (must stay gitignored): $(printf '%s' "$leaked" | tr '\n' ', ')"
 fi
@@ -117,19 +119,18 @@ done <<< "$allowed_list"
 
 changed_count=0
 out_of_env=""
-while IFS= read -r line; do
-  [ -n "$line" ] || continue
+# Report renames as deletion + addition. An empty final record confirms Git succeeded.
+status_ok=0
+while IFS= read -r -d '' line; do
+  if [ -z "$line" ]; then status_ok=1; break; fi
   raw="${line:3}"
-  raw="${raw##* -> }"
-  raw="${raw#\"}"
-  raw="${raw%\"}"
-  raw="${raw#./}"
-  [ -n "$raw" ] || continue
+  [[ "$raw" != *$'\n'* && "$raw" != *$'\r'* ]] || fail_envelope 11 "Cannot represent multiline paths in ef:paths."
   changed_count=$((changed_count + 1))
-  if ! printf '%s\n' "$allowed_list" | grep -Fxq "$raw"; then
+  if [[ $'\n'"$allowed_list"$'\n' != *$'\n'"$raw"$'\n'* ]]; then
     out_of_env="${out_of_env}${out_of_env:+, }$raw"
   fi
-done < <(git -C "$REPO_ROOT" status --porcelain --untracked-files=all 2>/dev/null)
+done < <(git -C "$REPO_ROOT" status --porcelain -z --no-renames --untracked-files=all 2>/dev/null && printf '\0')
+[ "$status_ok" -eq 1 ] || fail_envelope 11 "Cannot read Git status."
 
 if [ -n "$out_of_env" ]; then
   fail_envelope 11 "Modified/untracked files outside authorized ef:paths envelope: $out_of_env"
@@ -190,41 +191,11 @@ fi
 
 if [ "$skip_evidence" -eq 0 ]; then
   [ -f "$TEST_STATUS" ] || fail_envelope 14 "test-status.json not found at '$TEST_STATUS'. Run Tester validation before Gate 2."
-  if ! command -v python3 >/dev/null 2>&1; then
-    fail_envelope 14 "python3 is required to validate test-status.json."
-  fi
-  set +e
-  check_msg="$(python3 - "$TEST_STATUS" "$SESSION_STATE" <<'PY'
-import json, os, sys
-with open(sys.argv[1], "r", encoding="utf-8") as fh:
-    ts = json.load(fh)
-reason = str(ts.get("reason") or "")
-secret_status = str((ts.get("secretScan") or {}).get("status") or "")
-if reason == "SECRET_IN_LOG" or (secret_status and secret_status != "clean"):
-    print(f"13|Secret scan is not clean (reason='{reason}', secretScan.status='{secret_status}'). Gate 2 is blocked.")
-    sys.exit(13)
-session_path = sys.argv[2]
-if os.path.isfile(session_path):
-    with open(session_path, "r", encoding="utf-8") as sfh:
-        ss = json.load(sfh)
-    ss_card = str(ss.get("card") or "").strip()
-    ts_card = str(ts.get("cardId") or "").strip()
-    if ss_card and ts_card and ss_card != ts_card:
-        print(f"14|Stale test-status.json belongs to card '{ts_card}', expected active session card '{ss_card}'. Run Tester for '{ss_card}' before Gate 2.")
-        sys.exit(14)
-passed = ts.get("passed") is True
-allow_unval = ts.get("allowUnvalidated") is True and bool(str(ts.get("allowUnvalidatedReason") or "").strip())
-if not passed and not allow_unval:
-    print(f"14|Validation has not passed in test-status.json (passed={ts.get('passed')}, reason='{reason}').")
-    sys.exit(14)
-sys.exit(0)
-PY
-)"
-  rc=$?
-  set -e
-  if [ "$rc" -ne 0 ]; then
-    fail_envelope "$rc" "${check_msg#*|}"
-  fi
+  source "$SCRIPT_DIR/../skills/harness-cycle/scripts/ef-secrets.sh"
+  rc=0
+  ef_check_evidence "$REPO_ROOT" "$TEST_STATUS" || rc=$?
+  if [ "$rc" -eq 13 ]; then fail_envelope 13 "Missing or unclean secret scan."; fi
+  if [ "$rc" -ne 0 ]; then fail_envelope 14 "Incomplete, failed or stale evidence. Rerun Tester for the active card."; fi
 fi
 
 allowed_count="$(printf '%s\n' "$allowed_list" | wc -l | tr -d ' ')"

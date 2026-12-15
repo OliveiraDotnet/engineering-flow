@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: bash ./scripts/install-agent-pack.sh REPO_PATH [--profile core,web,sqlserver,quality,mobile] [--harness agents,claude,cursor,copilot,dsh] [--skills-dir dir1,dir2] [--install-global] [--allow-non-git] [--force] [--dry-run] [--discover-only]"
+  echo "Usage: bash ./scripts/install-agent-pack.sh REPO_PATH [--pack-mode versioned|local] [--profile core,web,sqlserver,quality,mobile] [--harness agents,claude,cursor,copilot,dsh] [--skills-dir dir1,dir2] [--install-global] [--allow-non-git] [--force] [--dry-run] [--discover-only]"
 }
 
 if [ "$#" -lt 1 ]; then
@@ -16,6 +16,7 @@ requested_profiles=()
 requested_integrations=()
 requested_harnesses=()
 requested_skills_dirs=()
+requested_pack_mode="${EF_PACK_MODE:-}"
 install_global=false
 allow_non_git=false
 force=false
@@ -24,6 +25,7 @@ discover_only=false
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --pack-mode) requested_pack_mode="${2:?Missing value for --pack-mode}"; shift 2 ;;
     --integration)
       [ "$#" -ge 2 ] || { echo "Missing value for --integration" >&2; exit 1; }
       IFS=',' read -r -a requested <<< "$2"
@@ -270,7 +272,7 @@ write_state() {
     for profile in "${resolved_profiles[@]}"; do
       printf 'profile|%s\n' "$profile"
     done
-    [ "$include_grok_effective" = true ] && printf 'integration|grok\n'
+    printf 'integration|agents\n'
     while IFS= read -r line || [ -n "$line" ]; do
       line="$(trim "$line")"
       [ -n "$line" ] || continue
@@ -372,6 +374,12 @@ install_one() {
   if [ "$dry_run" = true ]; then
     echo "Dry-run enabled: no files will be written."
   fi
+  local pack_mode
+  local mode_args=()
+  if [ "$dry_run" = true ] || [ "$discover_only" = true ]; then mode_args+=(--dry-run); fi
+  if [ -n "$requested_pack_mode" ]; then mode_args+=(--pack-mode "$requested_pack_mode"); fi
+  pack_mode="$(bash "$SCRIPT_DIR/protect-engineering-flow-files.sh" "$REPO_ROOT" resolve-mode "${mode_args[@]}")"
+  echo "SpecGuard Git: $pack_mode"
   if [ "$discover_only" = true ]; then
     echo "Discover-only: inspection complete, no files will be written."
     return
@@ -482,7 +490,8 @@ install_one() {
   assert_no_linked_path "$REPO_ROOT/.agent-pack/state.txt.tmp"
 
   copy_count=0
-  bash "$SCRIPT_DIR/protect-engineering-flow-files.sh" "$REPO_ROOT" check ${extra_ignore_args[@]+"${extra_ignore_args[@]}"}
+  if [ "$pack_mode" = versioned ] && [ -z "$HASH_TOOL" ]; then echo 'SHA-256 required to write versioned pack state.' >&2; exit 1; fi
+  bash "$SCRIPT_DIR/protect-engineering-flow-files.sh" "$REPO_ROOT" check --pack-mode "$pack_mode" "${extra_ignore_args[@]}"
   if [ "$allow_non_git" != true ]; then
     if [ "$dry_run" = true ]; then
       bash "$SCRIPT_DIR/protect-engineering-flow-files.sh" "$REPO_ROOT" unignore-agents-md --dry-run
@@ -560,8 +569,12 @@ install_one() {
     copy_count=$((copy_count + 1))
   done
 
-  if [ "$dry_run" = true ]; then bash "$SCRIPT_DIR/protect-engineering-flow-files.sh" "$REPO_ROOT" dry-run ${extra_ignore_args[@]+"${extra_ignore_args[@]}"}
-  else bash "$SCRIPT_DIR/protect-engineering-flow-files.sh" "$REPO_ROOT" apply ${extra_ignore_args[@]+"${extra_ignore_args[@]}"}; fi
+  if [ "$pack_mode" = versioned ] && [ ! -e "$REPO_ROOT/.agent-pack/state.txt" ] && [ "$conflict_count" -eq 0 ]; then
+    write_state "$REPO_ROOT"
+  fi
+  local ignore_action=apply
+  if [ "$dry_run" = true ]; then ignore_action=dry-run; fi
+  bash "$SCRIPT_DIR/protect-engineering-flow-files.sh" "$REPO_ROOT" "$ignore_action" --pack-mode "$pack_mode" "${extra_ignore_args[@]}"
   echo "Summary: copied=$copy_count skipped=$skip_count conflicts=$conflict_count"
   [ "$conflict_count" -eq 0 ] || echo "Warning: conflicting .agent-pack.new files were preserved; review them before retrying." >&2
 }
@@ -600,7 +613,6 @@ fi
 echo "Installing SpecGuard $PACK_VERSION"
 echo "Workspace path: $WORKSPACE_ROOT"
 echo "Repositories: ${discovered_roots[*]}"
-echo "Clean installation mode enabled (only AGENTS.md stays versionable)."
 
 agents_merge_skipped=false
 for target in "${discovered_roots[@]}"; do

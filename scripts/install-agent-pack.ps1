@@ -9,6 +9,7 @@ param(
     [string[]]$Integration = @(),
     [string[]]$Harness = @(),
     [string[]]$SkillsDir = @(),
+    [string]$PackMode = $env:EF_PACK_MODE,
 
     [switch]$InstallGlobal,
     [switch]$AllowNonGit,
@@ -599,6 +600,8 @@ function Install-ToRepository {
         Write-Host "Discover-only: inspection complete, no files will be written."
         return
     }
+    $ignoreHelper = Join-Path $ScriptDir 'protect-engineering-flow-files.ps1'
+    $mode = & $ignoreHelper -RepoPath $TargetRoot -ResolveMode -PackMode $PackMode -CheckOnly:($DryRun -or $WhatIfPreference)
 
     $requestedComponents = New-Object System.Collections.Generic.List[string]
     foreach ($requestedProfile in $profiles) {
@@ -655,8 +658,7 @@ function Install-ToRepository {
     Assert-NoLinkedPath (Join-Path $TargetRoot '.agent-pack/state.txt')
     Assert-NoLinkedPath (Join-Path $TargetRoot '.agent-pack/state.txt.tmp')
 
-    $ignoreHelper = Join-Path $ScriptDir 'protect-engineering-flow-files.ps1'
-    $extraIgnoreParams = @{}
+    $extraIgnoreParams = @{ PackMode = $mode }
     if ($mirrors.IgnorePatterns.Count -gt 0) { $extraIgnoreParams['ExtraPatterns'] = $mirrors.IgnorePatterns }
     & $ignoreHelper -RepoPath $TargetRoot -CheckOnly @extraIgnoreParams
     if (-not $AllowNonGit) {
@@ -674,13 +676,16 @@ function Install-ToRepository {
         Invoke-CopyAction -Action $action
     }
 
-    # Clean install (SpecGuard 6): state.txt is not generated in target repositories.
+    $hasConflicts = @($actions | Where-Object { $_.State -eq "CONFLICT" }).Count -gt 0
+    if ($mode -eq 'versioned' -and !$hasConflicts -and !(Test-Path -LiteralPath (Join-Path $TargetRoot '.agent-pack/state.txt'))) {
+        Write-InstallState -TargetRoot $TargetRoot -PackVersion $PackVersion -Profiles $profiles -Integrations $integrations -ManifestByDestination $ManifestByDestination -ArtifactEntries $ArtifactEntries -Actions $actions
+    }
     if ($DryRun -or $WhatIfPreference) { & $ignoreHelper -RepoPath $TargetRoot -DryRun @extraIgnoreParams }
     elseif ($PSCmdlet.ShouldProcess($TargetRoot, 'Protect generated SpecGuard files in .gitignore')) { & $ignoreHelper -RepoPath $TargetRoot @extraIgnoreParams }
 
     $summary = $actions | Group-Object State | Sort-Object Name | ForEach-Object { "{0}={1}" -f $_.Name, $_.Count }
     Write-Host ("Summary: {0}" -f ($summary -join ", "))
-    if (@($actions | Where-Object { $_.State -eq "CONFLICT" }).Count -gt 0) {
+    if ($hasConflicts) {
         Write-Warning "Conflicting .agent-pack.new files were preserved; review them before retrying."
     }
 }
@@ -769,7 +774,6 @@ else {
 Write-Host "Installing SpecGuard $packVersion"
 Write-Host "Workspace path: $repoRoot"
 Write-Host ("Repositories: {0}" -f (($targets | ForEach-Object { $_.Path }) -join ', '))
-Write-Host "Clean installation mode enabled (only AGENTS.md stays versionable)."
 
 foreach ($target in $targets) {
     Install-ToRepository -TargetRoot $target.Path -Kind $target.Kind -PackVersion $packVersion -ManifestEntries $manifestEntries -ManifestByDestination $manifestByDestination -ArtifactEntries $artifactEntries

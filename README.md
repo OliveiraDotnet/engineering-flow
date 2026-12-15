@@ -2,7 +2,7 @@
 
 > **Governança determinística de engenharia assistida por IA: agnóstico de ferramenta, 99,9% desacoplado do projeto, com cache estruturado de contexto, arquitetura verificável e entrega por card.**
 
-Versão atual: **`6.3.1`** · [Releases no GitHub](https://github.com/OliveiraDotnet/engineering-flow/releases) · [Índice de Skills](SKILLS-INDEX.md) · [Manual de Uso](MANUAL_DE_USO.md) · [Guia Detalhado](INSTRUCOES_DETALHADAS.md) · [Changelog](CHANGELOG.md)
+Versão atual: **`6.3.2`** · [Releases no GitHub](https://github.com/OliveiraDotnet/engineering-flow/releases) · [Índice de Skills](SKILLS-INDEX.md) · [Manual de Uso](MANUAL_DE_USO.md) · [Guia Detalhado](INSTRUCOES_DETALHADAS.md) · [Changelog](CHANGELOG.md)
 
 ---
 
@@ -12,7 +12,7 @@ O **SpecGuard 6** (evolução do **Engineering Flow**) é um framework operacion
 
 ### Principais pilares da geração 6.0
 
-- **Desacoplamento 99,9% & Instalação Limpa (100% Agnóstico):** **somente `AGENTS.md` permanece versionado** no Git do projeto alvo; todas as skills e agentes ficam exclusivamente em `.agents/` (sem espelhos de fornecedores como `.grok/` ou `openai.yaml`), e todos os arquivos operacionais/runtime (`.agent-pack/.runtime/session-state.json`, `repo-map.txt`, `NEXT_PROMPT.md`, `metrics.jsonl`, `docs/engineering-flow/`, `docs/ai/`, `.agents/`) ficam 100% no `.gitignore`. Quando `AGENTS.md` já existe no repositório, ele **é sempre consolidado via blocos gerenciados (`ef:managed`), nunca apagado ou recriado do zero**.
+- **Versionamento por projeto** — Escolha entre compartilhar o pack pelo Git e manter somente a referência em `AGENTS.md`. A fonte das skills fica em `.agents/` e o instalador oferece espelhos opcionais para o harness.
 - **Porta de Entrada Única & Delegação Híbrida:** no primeiro prompt sem papel explícito, a IA assume automaticamente como **`Engenheiro-Chefe`**, lê o repositório em modo somente leitura, conduz até 6 perguntas objetivas (cobrindo Card `AB-<ID>`, pedido informal via Teams/e-mail ou iniciativa própria sem Card) e delega ao `Tech Lead` via `.agent-pack/.runtime/NEXT_PROMPT.md` (perguntando se deseja usar subagente nativo com retorno ao topo ou envio manual).
 - **Cache de Contexto & Continuidade entre Conversas:**
   - **`.agent-pack/.runtime/session-state.json`** (`.agents/tools/session-state.{ps1,sh}`): checkpoint JSON estrito com critérios, fase, **`deadEnds`** (abordagens já falhadas para nunca repetir erros entre sessões) e limpeza automática dos arquivos transitórios no `close`.
@@ -24,6 +24,7 @@ O **SpecGuard 6** (evolução do **Engineering Flow**) é um framework operacion
   - **`.agents/tools/verify-envelope.{ps1,sh}`:** trava determinística pré-Gate 2 instalada no repositório destino que valida branches protegidas (`main`/`master`, `EF_PROTECTED_BRANCHES` e `AGENTS.md`), blast radius 100% dentro de `ef:paths`, zero arquivo operacional no staging, `test-status.json` aprovado para o card ativo e `secretScan == clean`.
   - **Fitness Functions Arquiteturais:** receita integrada ao `harness-cycle` (`NetArchTest`, `dependency-cruiser`, `ArchUnit`) para barrar erosão arquitetural automaticamente antes do Gate 2.
   - **`.agent-pack/.runtime/metrics.jsonl`:** telemetria local append-only (1 linha JSON/card) para medir gargalos reais sem servidor externo.
+- **Validação da entrega (6.3.2)** — O Gate 2 confere o card, a varredura de segredos e o conteúdo testado. Uma alteração posterior exige nova validação. A verificação de escopo considera a origem e o destino de renomeações e protege a branch principal mesmo antes do primeiro commit. Em bugs, uma falha de execução do comando de teste não comprova a regressão.
 - **Registro de aprendizado com filtro de evidência (6.3.1):** `complete-task` é o único escritor depois do Gate 2; uma lição só entra em `docs/ai/` ou no `ai-memory` com abertura e revalidação independente. Sem fechamento, nada é gravado. Chave de idempotência, `ef_scan` e destinos estão na skill `maintain-agent-memory`.
 - **Subagentes por Tech Lead e Disjuntores (6.3.0):** não existem Implementor nem Tester globais; cada TL cria o seu Implementor, que cria o seu Tester (o TL também chama o Tester direto), com retorno obrigatório ao delegador. Disjuntores `DEPTH_EXCEEDED` (exit 15, profundidade máxima padrão 3) e `BUDGET_EXCEEDED` (exit 16, orçamento de tokens por ciclo, `ef:budget`) param o ciclo e devolvem ao TL; `session-state delegate`/`spend` registram a cadeia.
 - **Skill `compile-skills` (6.3.0):** depois do Gate 2 e antes do `session-state close`, transforma um ciclo validado em Skill versionada **em staging**, generalizada (sem cliente/segredo/LGPD) e promovida ao repositório de Skills só com revisão humana.
@@ -105,20 +106,27 @@ Modos de execução: **Trivial** (1 critério observável, sem risco a dados/mig
 
 ---
 
-## Instalação Limpa (99,9% Desacoplado — Apenas `AGENTS.md` Versionado)
+## Instalação e escolha de versionamento
 
-No **SpecGuard 6**, instalar o fluxo em um repositório de equipe é limpo por padrão:
+Ao instalar ou atualizar, o terminal pergunta se você quer versionar o pack ou manter só a referência em `AGENTS.md`. Pressione Enter para manter o modo detectado. Se um agente executar o procedimento, ele deve perguntar antes de gravar, salvo quando você já indicou a opção.
 
-- **Não gera arquivos de versão/estado (`.agent-pack/state.txt`)** no repositório destino e consolida arquivos equivalentes sem resquícios de instalações anteriores.
-- **Atualiza o `.gitignore` automaticamente** para ignorar todas as pastas e arquivos operacionais (`.agents/`, `.grok/`, `.agent-pack/`, `.ai-memory.toml`, `docs/engineering-flow/`, `docs/ai/`, `prompts/`, `Planejamento/`, `planejamento/`, `.engineering-flow-evidence/`, `*.agent-pack.new`, `*.agent-pack.backup-*`, além de quaisquer diretórios espelho de skills do harness escolhidos via `-Harness`/`-SkillsDir`).
-- **Somente `AGENTS.md` permanece versionável no Git** — e quando já existir, **é sempre consolidado via blocos gerenciados (`ef:managed`), nunca apagado ou recriado do zero**.
+| Modo | O que fica versionável no Git |
+|---|---|
+| `local` | Apenas `AGENTS.md` do pack. Uma instalação nova não gera `.agent-pack/state.txt`. |
+| `versioned` | `AGENTS.md`, `.agents/`, `docs/engineering-flow/`, `docs/ai/`, `prompts/` e `.agent-pack/state.txt`. Revise os documentos locais antes de compartilhá-los. |
+
+O instalador preserva as orientações próprias do projeto em `AGENTS.md`. Logs, evidências, arquivos de sessão, espelhos e configurações locais ficam fora do Git nos dois modos. A escolha não executa commit nem remove arquivos do índice. Se o Git já rastreia o pack, escolher `local` interrompe a operação antes de gravar. Revise a mudança de política com a equipe.
+
+Em automações, passe `-PackMode versioned` ou `-PackMode local` no PowerShell e `--pack-mode versioned` ou `--pack-mode local` no Bash. Também é possível definir `EF_PACK_MODE`. Sem terminal e sem opção explícita, os scripts consultam os arquivos rastreados e o marcador no `.gitignore`. Na ausência de indicação, usam `local`. A descoberta, a simulação e a consulta do plano não fazem perguntas nem gravam alterações.
+
+**Ao atualizar para 6.3.2**, execute novamente o Tester antes do Gate 2. Relatórios antigos não identificam o conteúdo testado. Para bugs, adapte o [comando de R0-RED](repo-template/.agents/skills/harness-cycle/SKILL.md) para emitir a linha exata `R0-FAIL: <CardId>` e sair com código 1 somente quando a asserção esperada falhar. Nunca emita o marcador para um erro genérico do executor.
 
 ### Baixar ou Clonar
 
-Baixe o pacote da [Release `v6.3.1`](https://github.com/OliveiraDotnet/engineering-flow/releases/tag/v6.3.1) ou clone o repositório:
+Baixe o pacote da [Release `v6.3.2`](https://github.com/OliveiraDotnet/engineering-flow/releases/tag/v6.3.2) ou clone o repositório:
 
 ```bash
-git clone --branch v6.3.1 https://github.com/OliveiraDotnet/engineering-flow.git
+git clone --branch v6.3.2 https://github.com/OliveiraDotnet/engineering-flow.git
 ```
 
 ### Instalar em um Repositório Alvo
@@ -160,21 +168,21 @@ A fonte canônica continua sendo `.agents/skills/` (sempre instalada). Quando o 
 
 > Para pastas deliberadamente sem Git, use `--allow-non-git` / `-AllowNonGit`. Sem `--force`, divergências geram sidecars `*.agent-pack.new` para revisão sem sobrescrever customizações. Use `--force` / `-Force` para **merge por blocos gerenciados** (`ef:managed`) no `AGENTS.md` e atualização dos arquivos `managed` (com backup `*.agent-pack.backup-*`); arquivos `seed` (`docs/ai/*`) **nunca são sobrescritos** mesmo com `--force` (mantêm o conteúdo local e geram sidecar `*.agent-pack.new` se o template mudou). Se o `AGENTS.md` atual não tiver marcadores `ef:managed`, o instalador preserva o arquivo e o sidecar e sai com código `7` para migração única.
 
-### Atualização Reconciliada (Repositórios com `state.txt` da linha 3.x / 4.x)
+### Atualização de projetos com `.agent-pack/state.txt`
 
-Se um repositório legado ainda mantiver `.agent-pack/state.txt`, você pode reconciliar sem perder customizações locais:
+Confira o plano antes de aplicar. O exemplo mantém o pack versionado. Para uma instalação local com estado, use `local`. Se não houver estado, reinstale sem `--force` e revise os arquivos `*.agent-pack.new`.
 
 ```bash
-bash ./scripts/update-agent-pack.sh /caminho/do/repositorio --check
-bash ./scripts/update-agent-pack.sh /caminho/do/repositorio --apply
+bash ./scripts/update-agent-pack.sh /caminho/do/repositorio --check --pack-mode versioned
+bash ./scripts/update-agent-pack.sh /caminho/do/repositorio --apply --pack-mode versioned
 ```
 
 ```powershell
-.\scripts\update-agent-pack.ps1 -RepoPath 'C:\src\Sistema' -Check
-.\scripts\update-agent-pack.ps1 -RepoPath 'C:\src\Sistema' -Apply -Confirm:$false
+.\scripts\update-agent-pack.ps1 -RepoPath 'C:\src\Sistema' -Check -PackMode versioned
+.\scripts\update-agent-pack.ps1 -RepoPath 'C:\src\Sistema' -Apply -PackMode versioned -Confirm:$false
 ```
 
-`pack-manifest.txt`, `pack-artifacts.txt` e `pack-version.txt` definem artefatos e propriedade (`managed`, `merge`, `seed`). Catálogos de compatibilidade permanecem em `compat/releases/` (`1.1.0` a `6.3.1`).
+`pack-manifest.txt`, `pack-artifacts.txt` e `pack-version.txt` definem artefatos e propriedade (`managed`, `merge`, `seed`). Catálogos de compatibilidade permanecem em `compat/releases/` (`1.1.0` a `6.3.2`).
 
 ---
 

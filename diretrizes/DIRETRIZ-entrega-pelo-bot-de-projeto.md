@@ -1,28 +1,28 @@
 # Diretriz: hierarquia de papéis, instalação limpa, ciclo de harness e entrega (SpecGuard 6)
 
-Revisão atual (SpecGuard 6): fluxo 100% agnóstico de ferramenta com ciclo fechado `Implementor` ↔ `Tester` (`harness-cycle`), ferramentas operacionais em `.agents/tools/` e instalação limpa sem gerar `.agent-pack/state.txt`, versionando **apenas o arquivo `AGENTS.md`**.
+Revisão atual (SpecGuard 6): fluxo 100% agnóstico de ferramenta com ciclo fechado `Implementor` ↔ `Tester` (`harness-cycle`), ferramentas operacionais em `.agents/tools/` e escolha entre versionar o pack ou manter apenas a referência em `AGENTS.md`.
 
 ## Papéis e Hierarquia
 As diretrizes seguem o SpecGuard 6. O fluxo pode ser operado por um único harness acumulando papéis ou por agentes separados em hierarquia:
 1. **Aprovador humano**: autoridade máxima e intransferível (`sole decision authority`). Dá o ok explícito no Gate 1 (plano), no Gate 2 (commit e push) e na promoção para produção (`main`/`master`).
 2. **Planejador / Engenheiro-Chefe**: está hierarquicamente **acima** dos revisores de repositório. Recebe e tria demandas (cards, chat ou e-mails), garante que toda demanda tenha Card (`AB-<ID>`), fecha o envelope do Gate 1 com o aprovador humano, acompanha o `Planejamento/DEMANDAS.md` (cobrando demandas em andamento e demandas paradas em homologação) e delega ordens de serviço ou instalações do SpecGuard para os revisores de repositório.
-3. **Revisor/entrega (Tech Lead de Repositório, um por projeto/repositório)**: dono operacional do(s) repositório(s) do projeto. Executa a instalação limpa do SpecGuard, mantém `.ai-memory.toml` (quando aplicável) e `Planejamento/DEMANDAS.md`, cria o LOCK (`.agent-pack/.runtime/task.lock` via `.agents/tools/task-lock.{sh,ps1} acquire`, a cargo de quem abre a tarefa), escreve o `TASK_SPEC.md` (com o bloco `ef:paths`), acompanha o status do loop `Implementor` ↔ `Tester` (executado exclusivamente pelo harness), revisa diff e evidências, confere o commit do Gate 2 e conduz push, PR, merge em homologação, promoção isolada para produção, Tag `vX.Y.Z`, pacote SQL e OS da Infra.
+3. **Revisor/entrega (Tech Lead de Repositório, um por projeto/repositório)**: dono operacional do(s) repositório(s) do projeto. Instala o SpecGuard no modo escolhido, mantém `.ai-memory.toml` (quando aplicável) e `Planejamento/DEMANDAS.md`, cria o LOCK (`.agent-pack/.runtime/task.lock` via `.agents/tools/task-lock.{sh,ps1} acquire`, a cargo de quem abre a tarefa), escreve o `TASK_SPEC.md` (com o bloco `ef:paths`), acompanha o status do loop `Implementor` ↔ `Tester` (executado exclusivamente pelo harness), revisa diff e evidências, confere o commit do Gate 2 e conduz push, PR, merge em homologação, promoção isolada para produção, Tag `vX.Y.Z`, pacote SQL e OS da Infra.
 4. **Implementor (Harness de Código)**: executa o envelope aprovado na branch do card (`feat/AB-<ID>-<slug>` ou `fix/AB-<ID>-<slug>`), corrige apontamentos do `Tester`, nunca faz push e é o **único** que faz `git commit`, depois do Gate 2 (`--commit-gate2`).
 5. **Tester (Harness de Validação / QA)**: nunca altera código de negócio; avalia e executa os testes aprovados (`R0-RED` antes do fix e `R0-GREEN` depois do fix em bugs: unitário/integração se saudável no legado, ou Playwright E2E completo se acoplado) e grava `.agent-pack/evidencias/<CardId>/EVIDENCIA.md` e `.agent-pack/.runtime/test-status.json`.
 6. **Publicador / Validador opcional**: audita branches/releases ou apoia mediante confirmação explícita do aprovador humano.
 
-## Rito de Instalação Limpa do SpecGuard 6 (Apenas `AGENTS.md` Versionado)
+## Instalação e atualização do SpecGuard 6
 Na instalação ou atualização do SpecGuard 6 em um projeto (com 1 ou múltiplos repositórios), executa-se em cada repositório:
-1. **Instalação limpa do SpecGuard:**
+1. Antes de instalar ou atualizar, pergunte se o usuário quer versionar o pack (`versioned`) ou manter só a referência em `AGENTS.md` (`local`), salvo se já tiver indicado a escolha. Passe a resposta por `-PackMode` ou `--pack-mode`. Com `.agent-pack/state.txt`, use `update-agent-pack` após revisar o plano. Para instalar, use os comandos abaixo.
    - Linux/WSL: `bash <caminho-engineering-flow>/scripts/install-agent-pack.sh <caminho-repo> --profile <perfis> [--harness <claude|cursor|copilot|dsh|agents>] [--skills-dir <dir>]`
    - Windows (PowerShell 7): `pwsh -File <caminho-engineering-flow>\scripts\install-agent-pack.ps1 -RepoPath <caminho-repo> -Profile <perfis> [-Harness <claude|cursor|copilot|dsh|agents>] [-SkillsDir <dir>]`
-   - Sem `--force`/`-Force` (padrão recomendado), o instalador preserva `AGENTS.md` e arquivos divergentes gerando sidecars `*.agent-pack.new` para revisão. Com `--force`/`-Force`, executa merge por blocos gerenciados (`ef:managed`) em `AGENTS.md` (se não tiver marcadores, mantém intacto e sai com código `7`), atualiza arquivos `managed` com backup `*.agent-pack.backup-*` e **sempre preserva `docs/ai/*` (`seed`)**. O instalador **não gera `.agent-pack/state.txt`** e adiciona todas as pastas operacionais (incluindo diretórios extras de skills por harness) ao `.gitignore` para que **somente `AGENTS.md` seja versionado** no repositório.
+   - Sem `--force`/`-Force` (padrão recomendado), o instalador preserva `AGENTS.md` e arquivos divergentes gerando sidecars `*.agent-pack.new` para revisão. Com `--force`/`-Force`, executa merge por blocos gerenciados (`ef:managed`) em `AGENTS.md` (se não tiver marcadores, mantém intacto e sai com código `7`), atualiza arquivos `managed` com backup `*.agent-pack.backup-*` e **sempre preserva `docs/ai/*` (`seed`)**.
 2. **Configuração opcional do `ai-memory`:**
    - Quando o ambiente utilizar `ai-memory`, criar ou validar `.ai-memory.toml` com `workspace = "<slug-do-projeto>"` e `project = "<slug-do-repositorio>"`.
    - Como bots externos não compartilham necessariamente o MCP do harness, toda comunicação entre papéis utiliza artefatos explícitos em disco (`TASK_SPEC.md`, `EVIDENCIA.md`, `test-status.json`, `Planejamento/DEMANDAS.md` e `AGENTS.md`).
 3. **Mapeamento e Convenções do Repositório (`AGENTS.md` + `docs/ai/`):**
    - Se o repositório ainda tiver `[UNVERIFIED]` em `AGENTS.md`, executar `$bootstrap-repo` (ou `$bootstrap-dotnet-repo`).
-   - Preencher a seção `Convenções do projeto` em `AGENTS.md` com: branch de produção (`main`/`master`), branch de homologação (`hom`/`develop`/`hml`), workspace de planejamento (`on`), pacote SQL de release (`on` quando usar SQL Server) e `Versionamento do pack: apenas AGENTS.md`.
+   - Preencher a seção `Convenções do projeto` em `AGENTS.md` com: branch de produção (`main`/`master`), branch de homologação (`hom`/`develop`/`hml`), workspace de planejamento (`on`), pacote SQL de release (`on` quando usar SQL Server) e o modo de versionamento escolhido (`versioned` ou `local`).
 4. **Inicialização do Controle de Demandas e Scripts SQL (`Planejamento/`):**
    - Criar na raiz do workspace de planejamento do projeto:
      - `Planejamento/DEMANDAS.md` (Quadro Vivo de Demandas);
@@ -61,7 +61,7 @@ Cada revisor/entrega conduz o ciclo completo no seu repositório:
 - Nunca force push.
 - Todo repositório tem uma branch de homologação/integração que não é `main` nem `master` (por exemplo `hom`, `hml` ou `develop`), **salvo exceção explícita** (`- Exceção sem homologação: sim — aprovado por <aprovador humano> em <data>, motivo: <...>`) registrada no `AGENTS.md` do repositório com o ok explícito do aprovador humano. Sem registro no `AGENTS.md`, a regra de homologação obrigatória vale.
 - Quem comita continua sendo só o `Implementor`, depois do Gate 2. O LOCK expira após o commit do Gate 2 bem-sucedido.
-- Apenas `AGENTS.md` é versionado no repositório alvo; nenhum arquivo de versão ou pasta interna do Engineering Flow sobe no Git do projeto.
+- Respeite o modo de versionamento escolhido. Mantenha runtime, logs, evidências, configurações locais e espelhos fora do Git em ambos os modos.
 - Se um push, PR, merge ou tag for bloqueado ou falhar, o revisor/entrega para e avisa o aprovador humano/planejador. Nada de contornar.
 
 ## Fluxo atualizado (passos 8 a 11)

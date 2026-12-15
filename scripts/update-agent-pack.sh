@@ -15,7 +15,8 @@ Modes:
   --apply                 Apply the plan transactionally.
 
 Selection:
-  --integration LIST      Override integrations (grok only).
+  --pack-mode MODE        versioned (Git) or local (AGENTS.md only).
+  --integration LIST      Override integrations (agents or legacy grok).
 
 Per-artifact resolutions (repeatable; comma-separated ids are accepted):
   --accept-pack ID        Accept pack replacement or retirement for this artifact.
@@ -99,6 +100,7 @@ append_resolution_values() {
 
 repo_input=""
 mode=""
+requested_pack_mode="${EF_PACK_MODE:-}"
 requested_integrations=()
 accept_pack_ids=()
 accept_merge_ids=()
@@ -115,6 +117,7 @@ while [ "$#" -gt 0 ]; do
       mode="${1#--}"
       shift
       ;;
+    --pack-mode) requested_pack_mode="${2:?Missing value for --pack-mode}"; shift 2 ;;
     --integration)
       [ "$#" -ge 2 ] || fail "Missing value for --integration."
       IFS=',' read -r -a requested <<< "$2"
@@ -143,8 +146,8 @@ if [ "${#requested_integrations[@]}" -gt 0 ]; then
   normalized_integrations=()
   for integration in "${requested_integrations[@]}"; do
     case "$integration" in
-      grok) ;;
-      *) fail "Unknown integration: $integration. Engineering Flow 3.0 is Grok-only." ;;
+      grok|agents) ;;
+      *) fail "Unknown integration: $integration. Use agents or grok." ;;
     esac
     contains_value "$integration" "${normalized_integrations[@]}" ||
       normalized_integrations+=("$integration")
@@ -524,7 +527,7 @@ if [ -f "$STATE_FILE" ]; then
         separators="${line//[^|]/}"
         [ "${#separators}" -eq 1 ] || fail "Invalid state integration line: $line"
         value="$(trim "${line#*|}")"
-        case "$value" in grok) ;; *) fail "Invalid state integration: $value. Engineering Flow 3.0 is Grok-only." ;; esac
+        case "$value" in grok|agents) ;; *) fail "Invalid state integration: $value." ;; esac
         contains_value "$value" "${state_integrations[@]}" && fail "Duplicate state integration: $value"
         state_integrations+=("$value")
         ;;
@@ -1220,7 +1223,12 @@ for requested_id in "${keep_local_ids[@]}"; do
     fail "--keep-local did not match a reconciled artifact: $requested_id"
 done
 
+mode_args=()
+if [ "$mode" = check ] || [ "$conflict_count" -gt 0 ]; then mode_args+=(--dry-run); fi
+if [ -n "$requested_pack_mode" ]; then mode_args+=(--pack-mode "$requested_pack_mode"); fi
+pack_mode="$(bash "$SCRIPT_DIR/protect-engineering-flow-files.sh" "$REPO_ROOT" resolve-mode "${mode_args[@]}")"
 echo "Agent Pack update: ${state_version:-legacy} -> $PACK_VERSION"
+echo "SpecGuard Git: $pack_mode"
 echo "Repository: $REPO_ROOT"
 echo "Profiles: ${selected_profiles[*]}"
 echo "Integrations: ${selected_integrations[*]}"
@@ -1327,8 +1335,8 @@ on_exit() {
 trap on_interrupt INT TERM HUP
 trap on_exit EXIT
 
+bash "$SCRIPT_DIR/protect-engineering-flow-files.sh" "$REPO_ROOT" check --pack-mode "$pack_mode"
 mkdir -p "$RUNTIME_DIR"
-bash "$SCRIPT_DIR/protect-engineering-flow-files.sh" "$REPO_ROOT" check
 if ! (set -C; : > "$lock_dir") 2>/dev/null; then
   fail "Another update is active or a stale lock exists: $lock_dir"
 fi
@@ -1467,6 +1475,6 @@ cleanup_staging
 release_lock
 transaction_active=false
 trap - INT TERM HUP EXIT
-bash "$SCRIPT_DIR/protect-engineering-flow-files.sh" "$REPO_ROOT"
+bash "$SCRIPT_DIR/protect-engineering-flow-files.sh" "$REPO_ROOT" apply --pack-mode "$pack_mode"
 
 echo "Update applied successfully. Backups: $backup_dir Retired: $retired_dir"

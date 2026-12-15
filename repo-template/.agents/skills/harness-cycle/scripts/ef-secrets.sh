@@ -579,6 +579,54 @@ ef_extract_evidence_runner_block() {
   ' "$evidence_file"
 }
 
+# Keep the temporary index and new blobs out of the user's Git database.
+ef_snapshot() (
+  local repo="$1" base objects tmp tree sep=:
+  base="$(git -C "$repo" rev-parse --verify -q HEAD)" || base=unborn
+  objects="$(git -C "$repo" rev-parse --path-format=absolute --git-path objects)" || exit 1
+  tmp="$(mktemp -d)" || exit 1
+  trap 'rm -rf -- "$tmp"' EXIT
+  export GIT_INDEX_FILE="$tmp/index" GIT_OBJECT_DIRECTORY="$tmp"
+  case "$OSTYPE" in msys*|cygwin*) sep=';' ;; esac
+  export GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects${GIT_ALTERNATE_OBJECT_DIRECTORIES:+$sep$GIT_ALTERNATE_OBJECT_DIRECTORIES}"
+  if [ "$base" != unborn ]; then git -C "$repo" read-tree "$base" || exit 1; fi
+  local paths=(.)
+  if git -C "$repo" check-ignore -q .agent-pack/; then :
+  elif [ "$?" -eq 1 ]; then paths+=(':(exclude).agent-pack')
+  else exit 1; fi
+  git -C "$repo" add -A -- "${paths[@]}" || exit 1
+  tree="$(git -C "$repo" write-tree)" || exit 1
+  printf '%s/%s\n' "$base" "$tree"
+)
+
+ef_check_evidence() {
+  local repo="$1" file="$2" card="${3:-}" expected actual
+  expected="$(perl -MJSON::PP -e '
+    sub read_json {
+      open my $fh, "<:raw", $_[0] or exit 14;
+      local $/;
+      my $data = eval { decode_json(<$fh>) };
+      exit 14 unless ref($data) eq "HASH";
+      return $data;
+    }
+    my ($file, $session, $card) = @ARGV;
+    my $ts = read_json($file);
+    exit 13 if ($ts->{reason} // "") eq "SECRET_IN_LOG" ||
+      ref($ts->{secretScan}) ne "HASH" || ($ts->{secretScan}{status} // "") ne "clean";
+    my $id = $ts->{cardId};
+    exit 14 unless encode_json($id) =~ /^"/ && $id =~ /\S/ && (!length($card) || $id eq $card);
+    if (-e $session) {
+      my $ss = read_json($session);
+      exit 14 unless encode_json($ss->{card}) eq encode_json($id);
+    }
+    exit 14 unless JSON::PP::is_bool($ts->{passed}) && $ts->{passed} &&
+      !$ts->{allowUnvalidated} && $ts->{snapshot};
+    print $ts->{snapshot};
+  ' "$file" "$repo/.agent-pack/.runtime/session-state.json" "$card")" || return $?
+  actual="$(ef_snapshot "$repo")" || return 14
+  [ "$expected" = "$actual" ] || return 14
+}
+
 ef_write_test_status() {
   local status_file="${1:?status_file required}"
   local mode="${2:?mode required}" # tester | scan_fail | allow_unvalidated
@@ -627,6 +675,7 @@ ef_write_test_status() {
 
     if ($mode eq "tester") {
       $obj->{cardId} = $args{cardId} // "";
+      $obj->{snapshot} = $args{snapshot} // "";
       $obj->{demandType} = $args{demandType} // "Feature";
       $obj->{phase} = $args{phase} // "validate";
       $obj->{passed} = ($args{passed} // "false") eq "true" ? JSON::PP::true : JSON::PP::false;

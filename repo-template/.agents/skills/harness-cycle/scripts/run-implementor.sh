@@ -193,7 +193,8 @@ if [ "$commit_gate2" = true ]; then
     fi
   fi
 
-  branch="$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")"
+  branch="$(git -C "$REPO_ROOT" symbolic-ref -q HEAD 2>/dev/null)" || branch=""
+  case "$branch" in refs/heads/*) branch="${branch#refs/heads/}" ;; *) branch="" ;; esac
   is_protected=false
   if [ -z "$branch" ] || [ "$branch" = "HEAD" ]; then
     is_protected=true
@@ -217,10 +218,6 @@ if [ "$commit_gate2" = true ]; then
 
   if [ "$allow_unvalidated" != true ]; then
     [ -f "$STATUS_FILE" ] || { echo "Error: Missing test status file ($STATUS_FILE). Run Tester before Gate 2 commit." >&2; exit 4; }
-    grep -Eq '"passed"[[:space:]]*:[[:space:]]*true' "$STATUS_FILE" || {
-      echo "Error: Tester report does not indicate passed=true. Gate 2 commit aborted." >&2
-      exit 4
-    }
   fi
 
   set +e
@@ -258,7 +255,19 @@ if [ "$commit_gate2" = true ]; then
 
   [ "${#gate2_paths[@]}" -gt 0 ] || exit 5
 
-  if ! git -C "$REPO_ROOT" add -- "${gate2_paths[@]}"; then
+  if [ "$allow_unvalidated" != true ] && ! ef_check_evidence "$REPO_ROOT" "$STATUS_FILE" "$card_id"; then
+    echo "Error: Incomplete, failed or stale evidence. Rerun Tester." >&2
+    exit 4
+  fi
+  # git mv has already staged the deletion. Its source is no longer a valid add pathspec.
+  to_add=()
+  deleted="$(git -C "$REPO_ROOT" -c core.quotePath=false diff --cached --no-renames --diff-filter=D --name-only)" || exit 5
+  for gp in "${gate2_paths[@]}"; do
+    if [ -e "$REPO_ROOT/$gp" ] || [ -L "$REPO_ROOT/$gp" ] || [[ $'\n'"$deleted"$'\n' != *$'\n'"$gp"$'\n'* ]]; then
+      to_add+=("$gp")
+    fi
+  done
+  if [ "${#to_add[@]}" -gt 0 ] && ! git -C "$REPO_ROOT" --literal-pathspecs add -- "${to_add[@]}"; then
     git -C "$REPO_ROOT" reset -q -- "${gate2_paths[@]}" >/dev/null 2>&1 || true
     echo "Error: Failed to stage authorized paths." >&2
     exit 5
@@ -267,7 +276,7 @@ if [ "$commit_gate2" = true ]; then
   staged_files=()
   while IFS= read -r sf; do
     [ -n "$sf" ] && staged_files+=("$sf")
-  done < <(git -C "$REPO_ROOT" diff --cached --name-only)
+  done < <(git -C "$REPO_ROOT" -c core.quotePath=false diff --cached --no-renames --name-only)
 
   if [ "${#staged_files[@]}" -eq 0 ]; then
     git -C "$REPO_ROOT" reset -q -- "${gate2_paths[@]}" >/dev/null 2>&1 || true

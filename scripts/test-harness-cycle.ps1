@@ -104,7 +104,7 @@ try {
         '-DemandType', 'Bug',
         '-ImplementorCommand', "Set-Content -Path value.txt -Value '1'",
         '-TestCommand', "if ((Get-Content value.txt -Raw).Trim() -ne '1') { exit 1 }",
-        '-R0RedCommand', "if ((Get-Content value.txt -Raw).Trim() -ne '1') { exit 1 }",
+        '-R0RedCommand', "if ((Get-Content value.txt -Raw).Trim() -ne '1') { Write-Output 'R0-FAIL: AB-500'; exit 1 }",
         '-MaxRetries', '3'
     )
     Assert-True ($res1.ExitCode -eq 0) "B0: Supervisor failed on valid bugfix flow (rc=$($res1.ExitCode)): $($res1.Stderr)"
@@ -172,7 +172,7 @@ try {
 
     $s1r0 = Invoke-PwshScript -ScriptPath $Tester -ScriptArgs @(
         '-Repo', $repoS1, '-CardId', 'AB-510', '-DemandType', 'Bug', '-Phase', 'r0-red',
-        '-TestCommand', "Write-Output 'password=$fake1'; Write-Output 'Authorization: Bearer $fake2'; Write-Output 'token=$fakeGh'; exit 1"
+        '-TestCommand', "Write-Output 'password=$fake1'; Write-Output 'Authorization: Bearer $fake2'; Write-Output 'token=$fakeGh'; Write-Output 'R0-FAIL: AB-510'; exit 1"
     ) -EnvOverrides @{ OSGT_API_KEY = $fake1 }
     Assert-True ($s1r0.ExitCode -eq 0) "S1-a: r0-red failed unexpectedly (rc=$($s1r0.ExitCode))."
 
@@ -277,12 +277,12 @@ try {
     & git -C $repoS3 commit -q -m 'add abc'
     & git -C $repoS3 checkout -q -b 'feat/AB-530-s3'
 
-    $s3t = Invoke-PwshScript -ScriptPath $Tester -ScriptArgs @('-Repo', $repoS3, '-CardId', 'AB-530', '-DemandType', 'Feature', '-Phase', 'validate', '-TestCommand', 'Write-Output pass')
-    Assert-True ($s3t.ExitCode -eq 0) 'S3: tester validate failed.'
-
     # S3-a
     [IO.File]::WriteAllText((Join-Path $repoS3 'a.txt'), "a1`n", $Utf8NoBom)
     [IO.File]::WriteAllText((Join-Path $repoS3 'b.txt'), "b1`n", $Utf8NoBom)
+    $s3t = Invoke-PwshScript -ScriptPath $Tester -ScriptArgs @('-Repo', $repoS3, '-CardId', 'AB-530', '-DemandType', 'Feature', '-Phase', 'validate', '-TestCommand', 'Write-Output pass')
+    Assert-True ($s3t.ExitCode -eq 0) 'S3: tester validate failed.'
+
     $s3a = Invoke-PwshScript -ScriptPath $Implementor -ScriptArgs @(
         '-Repo', $repoS3, '-CardId', 'AB-530', '-CommitGate2', '-Paths', 'a.txt', '-CommitMessage', 'feat(AB-530): commit a only'
     )
@@ -310,6 +310,9 @@ try {
     New-Item -ItemType Directory -Force -Path $runtimeS3 | Out-Null
     $taskSpecS3 = Join-Path $runtimeS3 'TASK_SPEC.md'
     [IO.File]::WriteAllText($taskSpecS3, "## Staging`n<!-- ef:paths:begin -->`n- ``c.txt```n<!-- ef:paths:end -->`n", $Utf8NoBom)
+    $s3t = Invoke-PwshScript -ScriptPath $Tester -ScriptArgs @('-Repo', $repoS3, '-CardId', 'AB-530', '-DemandType', 'Feature', '-Phase', 'validate', '-TestCommand', 'Write-Output pass')
+    Assert-True ($s3t.ExitCode -eq 0) 'S3: tester validate failed.'
+
     $s3d = Invoke-PwshScript -ScriptPath $Implementor -ScriptArgs @('-Repo', $repoS3, '-CardId', 'AB-530', '-CommitGate2', '-CommitMessage', 'feat(AB-530): commit c from spec')
     Assert-True ($s3d.ExitCode -eq 0) "S3-d: Gate 2 commit from TASK_SPEC failed (rc=$($s3d.ExitCode))."
     Assert-True ((((& git -C $repoS3 show --name-only --pretty='' HEAD) -join "`n").Trim()) -eq 'c.txt') 'S3-d: Expected c.txt committed.'

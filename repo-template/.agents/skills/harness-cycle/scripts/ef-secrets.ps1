@@ -574,6 +574,64 @@ function ef_extract_evidence_runner_block([string]$EvidenceFile) {
     return ''
 }
 
+# Keep the temporary index and new blobs out of the user's Git database.
+function Get-EfSnapshot([string]$Repo) {
+    $base = git -C $Repo rev-parse --verify -q HEAD
+    if ($LASTEXITCODE) { $base = 'unborn' }
+    $objects = git -C $Repo rev-parse --path-format=absolute --git-path objects
+    if ($LASTEXITCODE) { throw 'Cannot locate Git objects.' }
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ("ef-tree-" + [guid]::NewGuid().ToString('N'))
+    $index = $env:GIT_INDEX_FILE
+    $db = $env:GIT_OBJECT_DIRECTORY
+    $alt = $env:GIT_ALTERNATE_OBJECT_DIRECTORIES
+    New-Item -ItemType Directory -Path $tmp | Out-Null
+    try {
+        $env:GIT_INDEX_FILE = Join-Path $tmp 'index'
+        $env:GIT_OBJECT_DIRECTORY = $tmp
+        $env:GIT_ALTERNATE_OBJECT_DIRECTORIES = if ($alt) { "$objects$([IO.Path]::PathSeparator)$alt" } else { $objects }
+        if ($base -ne 'unborn') {
+            git -C $Repo read-tree $base
+            if ($LASTEXITCODE) { throw 'Cannot read base tree.' }
+        }
+        $paths = @('.')
+        git -C $Repo check-ignore -q .agent-pack/
+        if ($LASTEXITCODE -eq 1) { $paths += ':(exclude).agent-pack' }
+        elseif ($LASTEXITCODE) { throw 'Cannot check operational paths.' }
+        git -C $Repo add -A -- @paths
+        if ($LASTEXITCODE) { throw 'Cannot snapshot working tree.' }
+        $tree = git -C $Repo write-tree
+        if ($LASTEXITCODE -or !$tree) { throw 'Cannot compute tree hash.' }
+        return "$base/$tree"
+    } finally {
+        $env:GIT_INDEX_FILE = $index
+        $env:GIT_OBJECT_DIRECTORY = $db
+        $env:GIT_ALTERNATE_OBJECT_DIRECTORIES = $alt
+        if ((Resolve-Path -LiteralPath $tmp).Path -eq $tmp -and (Split-Path $tmp -Leaf) -match '^ef-tree-[a-f0-9]{32}$') {
+            Remove-Item -LiteralPath $tmp -Recurse -Force
+        }
+    }
+}
+
+function Test-EfEvidence([string]$Repo, [string]$File, [string]$Card = '') {
+    try {
+        $ts = [IO.File]::ReadAllText($File) | ConvertFrom-Json -AsHashtable
+        if ($ts -isnot [Collections.IDictionary]) { return 14 }
+        $scan = $ts['secretScan']
+        if ($ts['reason'] -eq 'SECRET_IN_LOG' -or $scan -isnot [Collections.IDictionary] -or
+            $scan['status'] -isnot [string] -or $scan['status'] -cne 'clean') { return 13 }
+        $id = $ts['cardId']
+        if ($id -isnot [string] -or [string]::IsNullOrWhiteSpace($id) -or ($Card -and $Card -cne $id)) { return 14 }
+        $session = Join-Path $Repo '.agent-pack/.runtime/session-state.json'
+        if (Test-Path -LiteralPath $session) {
+            $ss = [IO.File]::ReadAllText($session) | ConvertFrom-Json -AsHashtable
+            if ($ss['card'] -isnot [string] -or $ss['card'] -cne $id) { return 14 }
+        }
+        if ($ts['passed'] -isnot [bool] -or !$ts['passed'] -or $ts['allowUnvalidated'] -or
+            $ts['snapshot'] -isnot [string] -or $ts['snapshot'] -cne (Get-EfSnapshot $Repo)) { return 14 }
+        return 0
+    } catch { return 14 }
+}
+
 function ef_write_test_status {
     param(
         [Parameter(Mandatory = $true)][string]$StatusFile,
@@ -603,6 +661,7 @@ function ef_write_test_status {
 
     if ($Mode -eq 'tester') {
         $obj['cardId'] = [string]$Values['cardId']
+        $obj['snapshot'] = [string]$Values['snapshot']
         $obj['demandType'] = [string]$Values['demandType']
         $obj['phase'] = [string]$Values['phase']
         $obj['passed'] = [bool]$Values['passed']

@@ -6,6 +6,7 @@ Use the native `update-agent-pack` skill in the active harness.
 
 - Path to the updated Agent Pack or `AGENT_PACK_HOME`:
 - Desired integrations if they must change:
+- Pack mode (`versioned` or `local`). If unspecified, ask whether to track the pack or keep only the `AGENTS.md` reference in Git before applying changes.
 
 ## Goal
 

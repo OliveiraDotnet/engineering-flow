@@ -46,6 +46,8 @@ try {
 
     # Case 2: Valid change strictly inside ef:paths + clean test-status -> exit 0
     [IO.File]::WriteAllText((Join-Path $TempRoot 'src/App.cs'), "public class App { public int V => 1; }`n", $Utf8)
+    & (Join-Path $PackRoot 'repo-template/.agents/skills/harness-cycle/scripts/run-tester.ps1') -Repo $TempRoot -CardId AB-601 -TestCommand 'exit 0'
+    Assert-True ($LASTEXITCODE -eq 0) 'Tester failed'
     $okOut = (& $Verifier -Repo $TempRoot 2>&1 | Out-String)
     Assert-True ($LASTEXITCODE -eq 0 -and $okOut.Contains('ENVELOPE_OK')) "Expected ENVELOPE_OK (exit 0), got exit $LASTEXITCODE : $okOut"
 

@@ -7,6 +7,7 @@ param(
 
     [switch]$Check,
     [switch]$Apply,
+    [string]$PackMode = $env:EF_PACK_MODE,
 
     [string[]]$Integration = @(),
 
@@ -461,8 +462,8 @@ function Read-AgentPackState {
                     throw "Invalid integration state record: $line"
                 }
                 $integration = $parts[1].Trim().ToLowerInvariant()
-                if ($integration -ne "grok" -or $integrations -contains $integration) {
-                    throw "Invalid or duplicate state integration: $integration. Engineering Flow 3.0 is Grok-only."
+                if ($integration -notin "grok","agents" -or $integrations -contains $integration) {
+                    throw "Invalid or duplicate state integration: $integration."
                 }
                 $integrations.Add($integration) | Out-Null
             }
@@ -1353,8 +1354,8 @@ foreach ($value in $Integration) {
     foreach ($item in ($value -split ",")) {
         $normalized = $item.Trim().ToLowerInvariant()
         if ($normalized) {
-            if ($normalized -ne "grok") {
-                throw "Unknown integration '$normalized'. Engineering Flow 3.0 is Grok-only."
+            if ($normalized -notin "grok","agents") {
+                throw "Unknown integration '$normalized'."
             }
             if ($requestedIntegrations -notcontains $normalized) {
                 $requestedIntegrations.Add($normalized) | Out-Null
@@ -1372,6 +1373,8 @@ if ($requestedIntegrations.Count -gt 0) {
 }
 $plan = Get-ReconcilePlan -RepositoryRoot $repoRoot -CurrentVersion $packVersion -CurrentArtifacts $currentArtifacts -Compatibility $compatibility -State $state -Selection $selection -AcceptPackSet $acceptPackSet -AcceptMergeSet $acceptMergeSet -KeepLocalSet $keepLocalSet
 
+$ignoreHelper = Join-Path $ScriptDir 'protect-engineering-flow-files.ps1'
+$mode = & $ignoreHelper -RepoPath $repoRoot -ResolveMode -PackMode $PackMode -CheckOnly:(!$Apply -or $WhatIfPreference -or $plan.HasConflicts)
 Write-Host "Agent Pack reconciliation target: $packVersion"
 Write-Host "Profiles: $($plan.Profiles -join ', ')"
 Write-Host "Integrations: $($plan.Integrations -join ', ')"
@@ -1400,8 +1403,7 @@ if (-not $PSCmdlet.ShouldProcess($repoRoot, "Apply Agent Pack reconciliation $pa
     return
 }
 
-$ignoreHelper = Join-Path $ScriptDir 'protect-engineering-flow-files.ps1'
-& $ignoreHelper -RepoPath $repoRoot -CheckOnly
+& $ignoreHelper -RepoPath $repoRoot -PackMode $mode -CheckOnly
 Invoke-ReconcilePlan -RepositoryRoot $repoRoot -CurrentVersion $packVersion -Plan $plan -StatePath $statePathInfo.Full
-& $ignoreHelper -RepoPath $repoRoot
+& $ignoreHelper -RepoPath $repoRoot -PackMode $mode
 Write-Host "Agent Pack reconciliation applied successfully. State: $StateRelativePath"

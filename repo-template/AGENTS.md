@@ -27,9 +27,14 @@ Em bug, o teste de regressão `R0` (falha antes do fix `R0-RED`, passa depois `R
 
 **Gate 2:** commit e push exigem o ok explícito do aprovador humano, dado depois de ele ver as evidências e passar pela guarda determinística `.agents/tools/verify-envelope.{ps1,sh}` (branch não protegida conforme `AGENTS.md`/`EF_PROTECTED_BRANCHES`, diff 100% dentro de `ef:paths`, zero arquivo operacional no staging, `test-status.json` aprovado para o card ativo e `secretScan == clean`). Em Tier 2, Fitness Functions arquiteturais (`NetArchTest` / `dependency-cruiser` / `ArchUnit`) rodam junto à suíte do `Tester` dentro do loop fechado. O commit é feito só pelo Implementor (`--commit-gate2`). O push é feito só pelo revisor/entrega (ou publicador) ou, quando indisponível, pelo aprovador humano manualmente. Nenhum outro agente comita ou dá push. Nunca na main ou na master (nem na branch principal do projeto), nunca force push. Preserve mudanças existentes, encoding e contratos fora do escopo; não exponha segredos/dados pessoais.
 
-## Instalação Limpa e Desacoplamento 99,9%
+## Instalação e versionamento do SpecGuard
 
-A instalação do **SpecGuard 6** no repositório é limpa e **99,9% desacoplada do projeto**: **não gera `.agent-pack/state.txt`**, consolida arquivos equivalentes sem resquícios de instalações anteriores e protege todas as pastas/arquivos operacionais no `.gitignore` (`.agents/`, `.grok/`, `.agent-pack/`, `.ai-memory.toml`, `docs/engineering-flow/`, `docs/ai/`, `prompts/`, `Planejamento/`, incluindo `session-state.json`, `metrics.jsonl`, `NEXT_PROMPT.md` e `repo-map.txt`). **Apenas este arquivo `AGENTS.md` é versionado** no Git — e quando já existir, **é sempre consolidado via blocos gerenciados (`ef:managed`), nunca recriado do zero**. Alterações de instalação/bootstrap/upgrade do próprio SpecGuard (somente `AGENTS.md` e/ou `.gitignore`) seguem branch de manutenção (`chore/specguard-vX.Y.Z` a partir da branch principal), sem exigir Card `AB-<ID>` (salvo política interna), com Gate 2 humano.
+Antes de instalar ou atualizar, se o usuário ainda não indicou a opção, pergunte “Quer versionar o pack no Git ou manter só a referência no AGENTS.md?”. Aguarde a escolha e passe `-PackMode` (PowerShell) ou `--pack-mode` (Bash). Preserve as regras locais de `AGENTS.md` ao consolidar blocos `ef:managed`.
+
+- `local` mantém apenas `AGENTS.md` do pack no Git. Uma instalação nova dispensa `.agent-pack/state.txt`.
+- `versioned` inclui também `.agents/`, `docs/engineering-flow/`, `docs/ai/`, `prompts/` e `.agent-pack/state.txt`. Respeite o `.gitignore` do projeto. Nos dois modos, mantenha runtime, evidências, logs, espelhos e configurações locais fora do Git.
+
+Para manutenção exclusiva do pack, use `chore/specguard-vX.Y.Z` a partir da branch principal, sem exigir Card `AB-<ID>` salvo política interna, com Gate 2 humano.
 
 ## LOCK
 
@@ -62,7 +67,7 @@ Mantenha evidências/sessões/estado transitório fora de memória versionada. E
 
 ## Convenções do projeto
 
-Template (AGENTS.md é artefato `merge` e o único arquivo do fluxo versionado no repositório): cada repo preenche; nada aqui é padrão.
+Preencha as convenções do repositório. O instalador preserva as regras locais de `AGENTS.md` fora dos blocos `ef:managed`.
 
 - Branch principal (produção): [`main`|`master`]
 - Branch de homologação/integração: [`hom`|`develop`|`hml`]
@@ -74,7 +79,7 @@ Template (AGENTS.md é artefato `merge` e o único arquivo do fluxo versionado n
 - Pacote SQL de release por Tag e OS da Infra (sql-release-package.md): [on|off]
 - Cópia duplicada dos scripts pendentes no repo: [sim|não]; caminho: [<caminho>]
 - Nível de validação SQL: [syntax-only|execute]
-- Versionamento do pack: `apenas AGENTS.md` (todas as pastas operacionais do Engineering Flow ficam no `.gitignore` local).
+- Versionamento do pack: [`local` (apenas AGENTS.md) | `versioned` (pack no Git)].
 - Profundidade máxima de subagentes: [3 (padrão; 1 a 5)]
 - Orçamento de tokens por ciclo: [300000 no Tier 1 | 800000 no Tier 2 | UNMETERED]
 - Repositório de Skills: [<caminho ou URL>] *(somente consulta nesta versão; o pack não o cria)*

@@ -145,8 +145,8 @@ if ($CommitGate2) {
         }
     }
 
-    $branchOut = (& git -C $RepoRoot rev-parse --abbrev-ref HEAD 2>$null)
-    $branch = if ($LASTEXITCODE -eq 0 -and $branchOut) { ([string]$branchOut).Trim() } else { '' }
+    $branchOut = (& git -C $RepoRoot symbolic-ref -q HEAD 2>$null)
+    $branch = if ($LASTEXITCODE -eq 0 -and $branchOut -cmatch '^refs/heads/(.+)$') { $Matches[1] } else { '' }
     $protBranches = Get-ProtectedBranches $RepoRoot
     if (-not $branch -or $protBranches.Contains($branch)) {
         [Console]::Error.WriteLine("Error: Gate 2 commit is forbidden on protected or detached branch '$branch'.")
@@ -161,16 +161,9 @@ if ($CommitGate2) {
         }
     }
 
-    if (-not $AllowUnvalidated) {
-        if (-not (Test-Path -LiteralPath $StatusFile -PathType Leaf)) {
-            [Console]::Error.WriteLine("Error: Missing test status file ($StatusFile). Run Tester before Gate 2 commit.")
-            exit 4
-        }
-        $statusObj = [IO.File]::ReadAllText($StatusFile, [Text.Encoding]::UTF8) | ConvertFrom-Json
-        if ($statusObj.passed -ne $true) {
-            [Console]::Error.WriteLine('Error: Tester report does not indicate passed=true. Gate 2 commit aborted.')
-            exit 4
-        }
+    if (!$AllowUnvalidated -and !(Test-Path -LiteralPath $StatusFile -PathType Leaf)) {
+        [Console]::Error.WriteLine('Error: Missing test status file. Run Tester before Gate 2.')
+        exit 4
     }
 
     $scanRc = ef_scan -RepoRoot $RepoRoot -CardId $CardId -HarnessLogDir $HarnessLogDir
@@ -199,10 +192,20 @@ if ($CommitGate2) {
         exit 5
     }
 
+    if (!$AllowUnvalidated -and (Test-EfEvidence $RepoRoot $StatusFile $CardId)) {
+        [Console]::Error.WriteLine('Error: Incomplete, failed or stale evidence. Rerun Tester.')
+        exit 4
+    }
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    & git -C $RepoRoot add -- @gate2Paths
+    # git mv has already staged the deletion. Its source is no longer a valid add pathspec.
+    $deleted = @(& git -C $RepoRoot -c core.quotePath=false diff --cached --no-renames --diff-filter=D --name-only)
+    $toAdd = @($gate2Paths | Where-Object { $_ -cnotin $deleted -or (Test-Path -LiteralPath (Join-Path $RepoRoot $_)) })
     $addRc = $LASTEXITCODE
+    if (!$addRc -and $toAdd.Count) {
+        & git -C $RepoRoot --literal-pathspecs add -- @toAdd
+        $addRc = $LASTEXITCODE
+    }
     $ErrorActionPreference = $prevEap
     if ($addRc -ne 0) {
         & git -C $RepoRoot reset -q -- @gate2Paths 2>$null | Out-Null
@@ -210,7 +213,7 @@ if ($CommitGate2) {
         exit 5
     }
 
-    $stagedFiles = @(& git -C $RepoRoot diff --cached --name-only | Where-Object { $_ -and $_.Trim() })
+    $stagedFiles = @(& git -C $RepoRoot -c core.quotePath=false diff --cached --no-renames --name-only | Where-Object { $_ -and $_.Trim() })
     if ($stagedFiles.Count -eq 0) {
         & git -C $RepoRoot reset -q -- @gate2Paths 2>$null | Out-Null
         [Console]::Error.WriteLine('Error: No staged changes among authorized paths.')

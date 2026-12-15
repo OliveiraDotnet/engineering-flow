@@ -40,6 +40,10 @@ if ($loadRc -ne 0) { exit $loadRc }
 if ($Phase -eq 'validate') {
     $markerRc = ef_validate_evidence_markers $EvidenceFile
     if ($markerRc -ne 0) { exit $markerRc }
+} else {
+    # Only the latest confirmed attempt may be cited by validate.
+    $r0RedFile = Join-Path $EvidenceDir 'r0-red.log'
+    if (Test-Path -LiteralPath $r0RedFile -PathType Leaf) { [IO.File]::Delete($r0RedFile) }
 }
 
 $parsedHargs = @(ef_split_args $HarnessArgs)
@@ -185,6 +189,7 @@ if ($TestLabel) {
 }
 
 $rawOutput = ''
+$snapshot = if ($Phase -eq 'validate') { Get-EfSnapshot $RepoRoot } else { '' }
 $testExitCode = 0
 $prevEap2 = $ErrorActionPreference
 $hasNativePref2 = (Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) -ne $null
@@ -215,10 +220,10 @@ if ($maskedOutput -and -not $maskedOutput.EndsWith("`n")) {
 }
 
 if ($Phase -eq 'r0-red') {
-    $r0RedFile = Join-Path $EvidenceDir 'r0-red.log'
+    $r0Attempt = Join-Path $EvidenceDir 'r0-attempt.log'
     $r0Tmp = Join-Path $EvidenceDir ".r0-red.tmp.$PID"
     [IO.File]::WriteAllText($r0Tmp, $maskedOutput, $Utf8NoBom)
-    [IO.File]::Move($r0Tmp, $r0RedFile, $true)
+    [IO.File]::Move($r0Tmp, $r0Attempt, $true)
 
     $scanRc = ef_scan -RepoRoot $RepoRoot -CardId $CardId -HarnessLogDir $HarnessLogDir
     if ($scanRc -eq 6) {
@@ -231,11 +236,12 @@ if ($Phase -eq 'r0-red') {
         exit 6
     }
 
-    if ($testExitCode -ne 0) {
+    if ($testExitCode -eq 1 -and ($maskedOutput -split '\r?\n') -ccontains "R0-FAIL: $CardId") {
+        [IO.File]::Move($r0Attempt, $r0RedFile, $true)
         Write-Output "==> [TESTER] R0-RED confirmado (teste falhou antes da correcao com exit $testExitCode)."
         exit 0
     }
-    [Console]::Error.WriteLine('==> [TESTER] ERRO R0-RED: o teste de regressao passou antes da correcao (exit 0). O R0 deve falhar antes do fix.')
+    [Console]::Error.WriteLine("==> [TESTER] R0-RED inconclusivo (exit $testExitCode). Esperado exit 1 e linha 'R0-FAIL: $CardId' da assercao de regressao.")
     exit 2
 }
 
@@ -256,6 +262,10 @@ if ($scanRc -eq 6) {
     $reason = 'SECRET_IN_LOG'
     $statusLabel = 'BLOQUEADO (SECRET_IN_LOG)'
     $finalExit = 6
+}
+elseif ($testExitCode -eq 0 -and $snapshot -cne (Get-EfSnapshot $RepoRoot)) {
+    $reason = 'WORKTREE_CHANGED'
+    $statusLabel = 'WORKTREE_CHANGED'
 }
 elseif ($testExitCode -eq 0) {
     $passed = $true
@@ -307,6 +317,7 @@ ef_write_test_status -StatusFile (Join-Path $RuntimeDir 'test-status.json') -Mod
     evidencePath = ".agent-pack/evidencias/$CardId/EVIDENCIA.md"
     timestamp    = $timestamp
     reason       = $reason
+    snapshot     = $snapshot
     scanStatus   = $script:EfScanStatus
 }
 
