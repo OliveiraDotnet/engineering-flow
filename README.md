@@ -2,7 +2,7 @@
 
 > **Governança determinística de engenharia assistida por IA: agnóstico de ferramenta, 99,9% desacoplado do projeto, com cache estruturado de contexto, arquitetura verificável e entrega por card.**
 
-Versão atual: **`6.3.2`** · [Releases no GitHub](https://github.com/OliveiraDotnet/engineering-flow/releases) · [Índice de Skills](SKILLS-INDEX.md) · [Manual de Uso](MANUAL_DE_USO.md) · [Guia Detalhado](INSTRUCOES_DETALHADAS.md) · [Changelog](CHANGELOG.md)
+Versão atual: **`6.3.3`** · [Releases no GitHub](https://github.com/OliveiraDotnet/engineering-flow/releases) · [Índice de Skills](SKILLS-INDEX.md) · [Manual de Uso](MANUAL_DE_USO.md) · [Guia Detalhado](INSTRUCOES_DETALHADAS.md) · [Changelog](CHANGELOG.md)
 
 ---
 
@@ -123,10 +123,10 @@ Em automações, passe `-PackMode versioned` ou `-PackMode local` no PowerShell 
 
 ### Baixar ou Clonar
 
-Baixe o pacote da [Release `v6.3.2`](https://github.com/OliveiraDotnet/engineering-flow/releases/tag/v6.3.2) ou clone o repositório:
+Baixe o pacote da [Release `v6.3.3`](https://github.com/OliveiraDotnet/engineering-flow/releases/tag/v6.3.3) ou clone o repositório:
 
 ```bash
-git clone --branch v6.3.2 https://github.com/OliveiraDotnet/engineering-flow.git
+git clone --branch v6.3.3 https://github.com/OliveiraDotnet/engineering-flow.git
 ```
 
 ### Instalar em um Repositório Alvo
@@ -182,7 +182,7 @@ bash ./scripts/update-agent-pack.sh /caminho/do/repositorio --apply --pack-mode 
 .\scripts\update-agent-pack.ps1 -RepoPath 'C:\src\Sistema' -Apply -PackMode versioned -Confirm:$false
 ```
 
-`pack-manifest.txt`, `pack-artifacts.txt` e `pack-version.txt` definem artefatos e propriedade (`managed`, `merge`, `seed`). Catálogos de compatibilidade permanecem em `compat/releases/` (`1.1.0` a `6.3.2`).
+`pack-manifest.txt`, `pack-artifacts.txt` e `pack-version.txt` definem artefatos e propriedade (`managed`, `merge`, `seed`). Catálogos de compatibilidade permanecem em `compat/releases/` (`1.1.0` a `6.3.3`).
 
 ---
 
