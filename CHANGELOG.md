@@ -1,5 +1,15 @@
 # SpecGuard 6 (Engineering Flow) changelog
 
+## 6.3.3 — 2026-12-28 (Tela nova segue o padrão visual do sistema existente)
+
+- **Tela nova em sistema existente:** quando a tarefa cria uma tela nova, ou uma tela sem equivalente claro, num repositório que já tem interface, a orientação de front-end procura o padrão visual existente nesta ordem: padrão visual documentado do projeto; layout, master page, tema, CSS compartilhado e componentes já usados; tela existente mais parecida.
+- **Referência registrada no plano:** achado o padrão, o plano registra qual tela ou arquivo serviu de referência, e a tela nova copia estrutura, espaçamento, componentes e estados dessa referência.
+- **Sem padrão, pedir referência:** se nenhum padrão for encontrado, não se desenha no chute; pede-se ao humano uma tela de referência e espera-se a indicação. Só se o humano disser que não há referência se usa um mínimo neutro, explícito no plano para aprovação. Apple, Material, Fluent ou Carbon não são adotados como visual do sistema. O padrão do próprio sistema sempre prevalece sobre guia externo.
+- **Onde:** `web-dotnet` (passo 2), agente `frontend-web`, `web-app` (SPA, HTML e ASP clássico) e `mobile-app` (tela nova em app existente).
+- **Teste:** `scripts/test-existing-pattern.{sh,ps1}` confere a regra nos quatro alvos.
+- `pack-version.txt` = `6.3.3`. `compat/releases/6.3.3.txt`.
+- **Não muda:** nenhuma skill nova, arquivo de tema, opção de layout, framework, CDN ou biblioteca de design; rota, binding, regra e conteúdo não mudam por ajuste visual; Gate 1/Gate 2 humanos.
+
 ## 6.3.2 — 2026-12-14 (Validação de evidências e escopo Git)
 
 - **Versionamento** — Instalação e atualização perguntam se o pack deve ser versionado ou permanecer local. Os scripts respeitam projetos que já versionam o pack e aceitam `-PackMode`, `--pack-mode` ou `EF_PACK_MODE` para automação.

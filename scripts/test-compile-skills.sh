@@ -46,6 +46,18 @@ mkcycle() {
   esac
   mkdir -p "$r/Planejamento/2026/12/02-12-2026-AB-100-desconto"
   printf '# Plano\nPassos do plano sintético.\n' > "$r/Planejamento/2026/12/02-12-2026-AB-100-desconto/plano.md"
+  # 6.3.2+: verify-envelope exige snapshot do conteúdo testado em test-status.json.
+  local snap
+  snap="$(bash -c 'source "$1"; ef_snapshot "$2"' _ "$TEMPLATE/.agents/skills/harness-cycle/scripts/ef-secrets.sh" "$r")"
+  python3 - "$rt/test-status.json" "$snap" <<'PYSNAP'
+import json, sys
+path, snap = sys.argv[1], sys.argv[2]
+data = json.load(open(path, encoding="utf-8"))
+data["snapshot"] = snap
+with open(path, "w", encoding="utf-8") as fh:
+    json.dump(data, fh, separators=(",", ":"))
+    fh.write("\n")
+PYSNAP
 }
 expect_rc() { # expect_rc <rc> <label> cmd...
   local want="$1" label="$2"; shift 2

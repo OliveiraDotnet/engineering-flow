@@ -11,6 +11,7 @@ $CS = Join-Path $SkillDir 'scripts/compile-skills.ps1'
 $Gen = Join-Path $SkillDir 'scripts/generalize-skill.ps1'
 $Session = Join-Path $PackRoot 'repo-template/.agents/tools/session-state.ps1'
 $Fix = Join-Path $PackRoot 'tests/fixtures/skills-compiler'
+. (Join-Path $PackRoot 'repo-template/.agents/skills/harness-cycle/scripts/ef-secrets.ps1')
 $Temp = Join-Path ([IO.Path]::GetTempPath()) ("ef-cs-ps-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Path $Temp | Out-Null
 Remove-Item Env:EF_SKILLS_REPO, Env:EF_SKILLS_DENYLIST_FILE -ErrorAction SilentlyContinue
@@ -55,6 +56,11 @@ function MkCycle([string]$name, [string]$evidence = '', [string]$mode = '') {
     $pl = Join-Path $r 'Planejamento/2026/12/02-12-2026-AB-100-desconto'
     New-Item -ItemType Directory -Path $pl -Force | Out-Null
     Utf8 (Join-Path $pl 'plano.md') "# Plano`nPassos do plano sintético.`n"
+    # 6.3.2+: verify-envelope exige snapshot do conteúdo testado em test-status.json.
+    $statusPath = Join-Path $rt 'test-status.json'
+    $status = Get-Content -Raw -LiteralPath $statusPath | ConvertFrom-Json
+    $status | Add-Member -NotePropertyName snapshot -NotePropertyValue (Get-EfSnapshot $r) -Force
+    Utf8 $statusPath (($status | ConvertTo-Json -Compress) + "`n")
     return $r
 }
 

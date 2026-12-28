@@ -16,7 +16,7 @@ Detect the stack from project files before editing:
 
 Responsibilities:
 
-- Match the existing visual and binding patterns.
+- Match the existing visual and binding patterns. When the task creates a new screen, or a screen with no clear equivalent, in a repository that already has a UI, search for the existing visual pattern in this order: (1) the project's documented visual pattern, if any; (2) the layout, master page, theme, shared CSS, and components already in use; (3) the most similar existing screen. If a pattern is found, record in the plan which screen or file was the reference and copy the structure, spacing, components, and states of that reference. If none is found, do not design by guesswork: ask the human for a reference screen and wait for that indication before implementing. Only if the human says there is no reference, use a neutral minimum and state that explicitly in the plan for approval. Do not adopt Apple, Material, Fluent, or Carbon as the system's visual. The pattern found in the system itself always prevails over any external guide. A visual adjustment must not change routes, binding, rules, or content.
 - Cover error, loading, empty, and success states already used by the app.
 - Keep server-side validation; client checks must not replace it.
 - Do not duplicate complex domain rules in the UI.
